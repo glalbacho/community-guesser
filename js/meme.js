@@ -258,16 +258,19 @@
     const requestVersion=++version;
     initialized=true;
     loading=true;
-    count=1;
+    const sources=event.detail.sources?.length===4?event.detail.sources:[event.detail.source];
+    count=sources.length;
     pictures=[];
-    captions=[{top:"",bottom:""}];
+    captions=Array.from({length:count},()=>({top:"",bottom:""}));
     buildFields();
-    setStatus("Preparing the current screenshot…");
+    updateButtons();
+    setStatus("Preparing the selected screenshots…");
     try {
-      const image=await loadPicture(snapshotVisible(event.detail.source));
+      const snapshots=sources.map(snapshotVisible);
+      const images=await Promise.all(snapshots.map(loadPicture));
       if(requestVersion!==version)return;
-      pictures=[image];
-      setStatus("Current game screenshot imported. Your game is still paused in the background.");
+      pictures=images;
+      setStatus("Selected game screenshots imported. Your game is still paused in the background.");
     }catch(error){
       if(requestVersion!==version)return;
       setStatus(error.message||"Could not import the screenshot.",true);
