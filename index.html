@@ -253,7 +253,14 @@
           <button id="sound-mute" class="sound-mute" type="button" aria-label="Mute sounds" aria-pressed="false" title="Mute sounds">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-mute-slash" d="m3 3 18 18"/></svg>
           </button>
-          <input id="option-sound-volume" type="range" min="0" max="100" step="1" value="50" list="sound-volume-marks" aria-label="Volume">
+          <div id="sound-volume-slider" class="sound-volume-slider" style="--volume:50%">
+            <div class="sound-volume-scale" aria-hidden="true">
+              <span class="sound-volume-fill"></span>
+              <span class="sound-volume-ticks"><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="sound-volume-thumb"></span>
+            </div>
+            <input id="option-sound-volume" type="range" min="0" max="100" step="1" value="50" list="sound-volume-marks" aria-label="Volume">
+          </div>
           <output id="sound-volume-value" for="option-sound-volume">50%</output>
         </div>
         <datalist id="sound-volume-marks">

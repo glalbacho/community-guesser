@@ -88,6 +88,7 @@
   const optionSoundWrong = $("option-sound-wrong");
   const optionSoundVolume = $("option-sound-volume"), soundVolumeValue = $("sound-volume-value");
   const soundMute = $("sound-mute");
+  const soundVolumeSlider = $("sound-volume-slider");
   const sounds = window.COMMUNITY_SOUNDS;
   const timelineDurations = {fast:300,normal:700,slow:1300};
   const answerReveal = $("answer-reveal"), answerRevealTitle = $("answer-reveal-title");
@@ -182,9 +183,9 @@
     if (optionSoundVolume) {
       const percent = String(Math.round(soundVolume * 100));
       optionSoundVolume.value = percent;
-      optionSoundVolume.disabled = !soundsEnabled;
       optionSoundVolume.setAttribute("aria-valuetext", percent + "%");
       if (soundVolumeValue) soundVolumeValue.textContent = percent + "%";
+      soundVolumeSlider?.style.setProperty("--volume", percent + "%");
     }
     sounds?.configure({enabled:soundsEnabled, correctAnswers:soundCorrect, wrongAnswers:soundWrong, volume:soundVolume});
   }
@@ -261,7 +262,9 @@
     saveOptions();
   });
   optionSoundVolume?.addEventListener("input", () => {
-    soundVolume = Number(optionSoundVolume.value) / 100;
+    const nextVolume = Number(optionSoundVolume.value) / 100;
+    if (nextVolume !== soundVolume) soundsEnabled = true;
+    soundVolume = nextVolume;
     updateSoundOptions();
     saveOptions();
   });

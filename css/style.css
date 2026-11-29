@@ -89,9 +89,20 @@ button,select,input{font-family:inherit}
 .sound-mute{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:32px;height:32px;margin-left:-6px;padding:6px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
 .sound-mute:hover{background:#ffffff12}
 .sound-mute[aria-pressed="false"] .sound-mute-slash,.sound-mute[aria-pressed="true"] .sound-waves{display:none}
-.sound-volume input{flex:1;min-width:0;margin:0;accent-color:#82b7ff;cursor:pointer}
+.sound-volume-slider{position:relative;flex:1;min-width:0;height:32px;border-radius:6px}
+.sound-volume-scale{position:absolute;left:10px;right:10px;top:14px;height:4px;border-radius:2px;background:#b8becc;pointer-events:none}
+.sound-volume-fill{position:absolute;inset:0 auto 0 0;width:var(--volume);border-radius:inherit;background:#82b7ff}
+.sound-volume-ticks{position:absolute;inset:0}
+.sound-volume-ticks i{position:absolute;left:0;width:4px;height:4px;transform:translateX(-50%);border-radius:50%;background:#45546a}
+.sound-volume-ticks i:nth-child(2){left:25%}.sound-volume-ticks i:nth-child(3){left:50%}.sound-volume-ticks i:nth-child(4){left:75%}.sound-volume-ticks i:nth-child(5){left:100%}
+.sound-volume-thumb{position:absolute;top:50%;left:var(--volume);width:20px;height:20px;box-sizing:border-box;transform:translate(-50%,-50%);border:2px solid #f2f5fa;border-radius:50%;background:#788392;box-shadow:0 2px 4px #0004}
+.sound-volume-slider input{position:absolute;inset:0;width:100%;height:32px;min-width:0;box-sizing:border-box;margin:0;padding:0;border:0;appearance:none;-webkit-appearance:none;opacity:0;cursor:pointer}
+.sound-volume-slider input::-webkit-slider-runnable-track{height:4px}
+.sound-volume-slider input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border:0}
+.sound-volume-slider input::-moz-range-track{height:4px}
+.sound-volume-slider input::-moz-range-thumb{width:20px;height:20px;box-sizing:border-box;border:0}
+.sound-volume-slider:has(input:focus-visible){outline:2px solid #8cb9ff;outline-offset:2px}
 .sound-volume output{min-width:36px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
-.sound-volume input:disabled,.sound-volume:has(input:disabled) output{opacity:.45}
 .custom-setup{width:min(100%,520px);margin:16px auto 18px;padding:23px 25px;border:1px solid #4a5265;border-radius:15px;background:#252932;text-align:left;box-shadow:0 12px 34px #0003}
 .custom-setup h2{margin:0 0 22px;font-size:22px}
 .custom-field label{display:flex;justify-content:space-between;font-size:16px;font-weight:600}
