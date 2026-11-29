@@ -58,7 +58,7 @@ test("Concurrent joins retain all eight seats and reject a ninth without lost pl
   assert.equal((await call(db,{action:"join",code,name:"Ninth"})).status,409);
 });
 
-test("Only a host with at least two connected players can start; countdown hides every frame",async()=>{
+test("Only a host with two connected players can start; countdown buffers images but rejects early answers",async()=>{
   const db=database(),a=await call(db,{action:"create",name:"Host",mode:"speed"});
   const auth={code:a.room.code,token:a.credentials.token};
   assert.equal((await call(db,{...auth,action:"start"})).status,400);
@@ -66,7 +66,9 @@ test("Only a host with at least two connected players can start; countdown hides
   const started=await call(db,{...auth,action:"start"});
   assert.equal(started.round,null);
   const s=await hidden(db,auth.code),frame=s.sequence[0];
-  assert.equal(allowedFrame(s,frame.token,BASE),null);
+  assert.equal(started.pendingRound.token,frame.token);
+  assert.equal(started.prefetch.length,5);
+  assert.equal(allowedFrame(s,frame.token,BASE)?.token,frame.token);
   assert.equal((await call(db,{...auth,action:"guess",match:s.match,round:frame.token,guess:frame.episode},BASE+1000)).status,409);
   assert.equal((await call(db,{action:"join",code:auth.code,name:"Late"})).status,409);
 });
@@ -83,10 +85,10 @@ test("Speed shows the same protected frame; simultaneous correct answers award o
   const after=await hidden(db,host.code,at+100);
   assert.equal(after.players.reduce((n,p)=>n+p.score,0),1);assert.equal(after.index,1);
   assert.equal((await call(db,{...host,action:"state"},at+200)).round,null);
-  assert.equal(allowedFrame(after,after.sequence[1].token,at+200),null);
+  assert.equal(allowedFrame(after,after.sequence[1].token,at+200)?.token,after.sequence[1].token);
   const next=await call(db,{...guest,action:"state"},at+1700);
   assert.equal(next.round.token,after.sequence[1].token);
-  assert.equal(allowedFrame(after,after.sequence[2].token,at+1700),null);
+  assert.equal(allowedFrame(after,after.sequence[7].token,at+1700),null);
 });
 
 test("Speed wrong answers apply a server lock without revealing the answer; first to 10 wins",async()=>{
@@ -136,6 +138,26 @@ test("Time Attack has a shared sequence but independent progress; stale guesses 
   const wrong=await call(db,{...host,action:"guess",match:s.match,round:s.sequence[1].token,guess:first.episode},at+500);
   assert.equal(wrong.outcome.correct,false);assert.equal(wrong.round.number,3);
   assert.equal(wrong.room.players.find(p=>p.id===one.me.id).score,1);
+});
+
+test("Both modes expose exactly five upcoming opaque images, no solutions, and reject guessing a future image",async()=>{
+  for(const mode of ["speed","timeAttack"]){
+    const {db,host,at}=await playing(mode);
+    const response=await call(db,{...host,action:"state"},at);
+    const s=await hidden(db,host.code,at);
+    assert.equal(response.prefetch.length,5);
+    assert.deepEqual(response.prefetch.map(frame=>frame.token),s.sequence.slice(1,6).map(frame=>frame.token));
+    for(const frame of [response.round,...response.prefetch]){
+      assert.deepEqual(Object.keys(frame).sort(),["image","number","token"]);
+      assert.doesNotMatch(frame.image,/S\d\dE\d\d/);
+    }
+    for(const frame of s.sequence.slice(0,6))assert.ok(!JSON.stringify(response).includes(frame.episode));
+    assert.equal(allowedFrame(s,s.sequence[5].token,at)?.token,s.sequence[5].token);
+    assert.equal(allowedFrame(s,s.sequence[6].token,at),null);
+    const future=await call(db,{...host,action:"guess",match:s.match,round:s.sequence[1].token,guess:s.sequence[1].episode},at);
+    assert.equal(future.outcome,undefined);assert.equal(future.round.token,s.sequence[0].token);
+    assert.ok(future.room.players.every(p=>p.score===0));
+  }
 });
 
 test("Time Attack ends at the server deadline, freezes points, and supports a host-controlled rematch",async()=>{
@@ -193,9 +215,9 @@ test("Multiplayer API rejects missing infrastructure, malformed requests, and un
   assert.equal(created.status,200);
 });
 
-test("Frame endpoint serves only currently exposed opaque tokens through the existing secure image pipeline",async()=>{
+test("Frame endpoint serves the current image and five buffered images through the secure image pipeline",async()=>{
   const {db,host,at}=await playing();
-  const s=await hidden(db,host.code,at),frame=s.sequence[0],future=s.sequence[1];
+  const s=await hidden(db,host.code,at),frame=s.sequence[0],future=s.sequence[6];
   // Frame route uses the actual clock; move the saved countdown into the past.
   s.startsAt=Date.now()-1000;s.nextAt=s.startsAt;s.roundEndsAt=Date.now()+25000;
   await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")

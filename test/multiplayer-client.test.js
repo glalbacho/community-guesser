@@ -6,6 +6,7 @@ import {database} from "./helpers/d1-sqlite.js";
 import {multiplayerAction,loadRoom} from "../src/server/multiplayer.js";
 
 const source=readFileSync(new URL("../js/multiplayer.js",import.meta.url),"utf8");
+const preloadSource=readFileSync(new URL("../js/multiplayer-preload.js",import.meta.url),"utf8");
 const episodes=readFileSync(new URL("../js/episodes.js",import.meta.url),"utf8");
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -14,6 +15,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 // multiplayer server and SQLite. DOM nodes model interactions, not layout.
 function client(db,clock,{code="",storage=new Map()}={}){
   const elements=new Map(),listeners=new Map(),timers=new Map();let timerId=0,copied="";
+  const imageRequests=new Map(),blobUrls=new Set();let blockPoll=false;
   const location=new URL("https://example.test/#/multiplayer"+(code?"/"+code:""));
   const document={hidden:false,activeElement:null,
     getElementById:id=>elements.get(id)||null,
@@ -38,16 +40,28 @@ function client(db,clock,{code="",storage=new Map()}={}){
   elements.get("multiplayer-view").hidden=false;
   elements.get("mp-create-mode").value="speed";
   class ClockDate extends Date {static now(){return clock.at;}}
-  const sandbox={document,Date:ClockDate,URL,AbortController,setTimeout,clearTimeout,queueMicrotask,
+  const sandbox={document,Date:ClockDate,AbortController,setTimeout,clearTimeout,queueMicrotask,
+    Image:class{async decode(){}},
+    URL:{createObjectURL(){const url="blob:"+crypto.randomUUID();blobUrls.add(url);return url;},revokeObjectURL:url=>blobUrls.delete(url)},
     setInterval(fn,ms){const id=++timerId;timers.set(id,{fn,ms});return id;},clearInterval:id=>timers.delete(id),
     localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
     navigator:{clipboard:{async writeText(value){copied=value;}}},
     window:{location,history:{replaceState(_,__,url){location.href=new URL(url,location).href;}},COMMUNITY_SOUNDS:{answer(){}}},
-    fetch:async(_,options)=>multiplayerAction(db,JSON.parse(options.body),clock.at)
+    fetch:async(url,options={})=>{
+      if(url==="/api/multiplayer"){
+        const payload=JSON.parse(options.body);
+        if(blockPoll&&payload.action==="state")return new Response(JSON.stringify({error:"Test network interruption"}),{status:503});
+        return multiplayerAction(db,payload,clock.at);
+      }
+      imageRequests.set(url,(imageRequests.get(url)||0)+1);
+      return new Response("image:"+url,{headers:{"content-type":"image/webp"}});
+    }
   };
   const context=vm.createContext(sandbox);
-  vm.runInContext(episodes,context);vm.runInContext(source,context);
-  return {elements,storage,location,timers,document,copied:()=>copied,
+  vm.runInContext(episodes,context);vm.runInContext(preloadSource,context);vm.runInContext(source,context);
+  return {elements,storage,location,timers,document,imageRequests,blobUrls,copied:()=>copied,
+    blockPoll(value){blockPoll=value;},
+    frame:()=>elements.get("mp-image").getAttribute("data-round"),
     node:id=>elements.get(id),
     async event(id,type){elements.get(id).events.get(type)?.({preventDefault(){},key:""});await settle();},
     async pulse(ms=1000){for(const timer of [...timers.values()])if(timer.ms===ms)timer.fn();await settle();},
@@ -85,7 +99,7 @@ test("Two isolated clients create, join by invitation, share the countdown/frame
   assert.ok(!h.host.copied().includes(h.host.storage.get("community-guesser-mp-member-v1:"+h.code)));
   const s=await begin(h);
   assert.equal(h.host.node("mp-guess").disabled,false);assert.equal(h.guest.node("mp-guess").disabled,false);
-  assert.equal(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  assert.equal(h.host.frame(),h.guest.frame());
   assert.equal(h.host.document.activeElement,h.host.node("mp-guess"));
   await Promise.all([h.host.answer(s.sequence[0].episode),h.guest.answer(s.sequence[0].episode)]);
   const after=(await loadRoom(h.db,h.code,h.clock.at)).state;
@@ -93,21 +107,21 @@ test("Two isolated clients create, join by invitation, share the countdown/frame
   assert.equal(h.host.node("mp-guess").disabled,true);assert.equal(h.guest.node("mp-guess").disabled,true);
   h.clock.at+=1700;await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);await settle();
   assert.equal(h.host.node("mp-guess").disabled,false);assert.equal(h.guest.node("mp-guess").disabled,false);
-  assert.equal(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  assert.equal(h.host.frame(),h.guest.frame());
   const reload=client(h.db,h.clock,{code:h.code,storage:h.host.storage});await settle();
   assert.equal(reload.node("mp-entrance").hidden,true);assert.equal(reload.node("mp-players").children.length,2);
-  assert.equal(reload.node("mp-image").src,h.host.node("mp-image").src);
+  assert.equal(reload.frame(),h.host.frame());
   await h.guest.activate(false);assert.equal(h.guest.timers.size,0);
 });
 
 test("Time Attack clients advance independently, enforce the wrong-answer lock, finish together and return to a lobby",async()=>{
   const h=await pair("timeAttack"),s=await begin(h);
   await h.host.answer(s.sequence[0].episode);
-  assert.notEqual(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  assert.notEqual(h.host.frame(),h.guest.frame());
   assert.equal(h.host.node("mp-guess").disabled,false);
   await h.guest.answer(s.sequence[1].episode);
   assert.equal(h.guest.node("mp-guess").disabled,true);
-  assert.equal(h.guest.node("mp-image").src,h.host.node("mp-image").src);
+  assert.equal(h.guest.frame(),h.host.frame());
   h.clock.at+=3100;await h.guest.pulse(100);
   assert.equal(h.guest.node("mp-guess").disabled,false);
   await h.guest.event("mp-skip","click");
@@ -121,5 +135,34 @@ test("Time Attack clients advance independently, enforce the wrong-answer lock, 
   await hostId.event("mp-reset","click");await h.host.pulse();await h.guest.pulse();
   assert.equal(h.host.node("mp-mode-setting").hidden,false);
   assert.equal(h.host.node("mp-game").hidden,true);
+  assert.equal(h.host.blobUrls.size,0);assert.equal(h.guest.blobUrls.size,0);
   assert.equal(room.phase,"finished");
+});
+
+test("Time Attack decodes five future images and reuses the next blob without downloading it again",async()=>{
+  const h=await pair("timeAttack"),s=await begin(h);
+  assert.equal(h.host.imageRequests.size,6);assert.equal(h.host.blobUrls.size,6);
+  const next="/api/multiplayer/frame/"+h.code+"/"+s.sequence[1].token;
+  assert.equal(h.host.imageRequests.get(next),1);
+  await h.host.answer(s.sequence[0].episode);
+  assert.equal(h.host.frame(),s.sequence[1].token);
+  assert.match(h.host.node("mp-image").src,/^blob:/);
+  assert.equal(h.host.imageRequests.get(next),1);
+  assert.equal(h.host.imageRequests.size,7);assert.equal(h.host.blobUrls.size,6);
+  assert.equal(h.host.node("mp-image-status").hidden,true);
+  assert.equal(h.host.node("mp-guess").disabled,false);
+});
+
+test("Speed activates the already buffered next image at its scheduled time even before another state reply",async()=>{
+  const h=await pair(),s=await begin(h);
+  const next="/api/multiplayer/frame/"+h.code+"/"+s.sequence[1].token;
+  assert.equal(h.host.imageRequests.get(next),1);
+  await h.host.answer(s.sequence[0].episode);
+  assert.equal(h.host.node("mp-guess").disabled,true);
+  h.host.blockPoll(true);h.clock.at+=501;
+  await h.host.pulse(100);
+  assert.equal(h.host.frame(),s.sequence[1].token);
+  assert.equal(h.host.node("mp-image-status").hidden,true);
+  assert.equal(h.host.node("mp-guess").disabled,false);
+  assert.equal(h.host.imageRequests.get(next),1);
 });

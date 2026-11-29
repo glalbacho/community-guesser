@@ -6,6 +6,8 @@ const validCode=code=>typeof code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(code);
 const validToken=token=>typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token);
 const modes=new Set(["speed","timeAttack"]),episodes=new Set(EPISODES);
 const EXPIRES=2*60*60*1000,HEARTBEAT=15000,OFFLINE=60000;
+export const PREFETCH_COUNT=5;
+const SPEED_REVEAL_MS=500;
 class GameError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
@@ -51,8 +53,8 @@ function tick(s,at){
   if(s.phase!=="playing")return changed;
   if(at>=s.endsAt){finish(s,at);return true;}
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
-    s.last={answer:s.sequence[s.index].episode,winner:null,until:at+1500};
-    s.index++;s.nextAt=at+1500;s.roundEndsAt=s.nextAt+25000;
+    s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
+    s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
     if(s.index>=s.sequence.length)finish(s,at);
     return true;
   }
@@ -73,11 +75,17 @@ function current(s,p,at){
   if(s.phase!=="playing"||at<s.startsAt||at>=s.endsAt)return null;
   if(s.mode==="speed"&&at<s.nextAt)return null;
   const index=s.mode==="speed"?s.index:p.index;
+  return roundAt(s,index);
+}
+function roundAt(s,index){
   const frame=s.sequence[index];
   return frame?{token:frame.token,image:"/api/multiplayer/frame/"+s.code+"/"+frame.token,number:index+1}:null;
 }
 function snapshot(row,p,at,extra={}){
   const s=row.state;
+  const index=s.mode==="speed"?s.index:p.index;
+  const running=s.phase==="playing"&&at<s.endsAt;
+  const round=current(s,p,at);
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
     host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
     nextAt:s.nextAt||null,roundEndsAt:s.mode==="speed"?s.roundEndsAt||null:null,
@@ -85,7 +93,8 @@ function snapshot(row,p,at,extra={}){
       online:online(p,at),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:s.mode==="speed"?s.last||null:null},
     me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
-    round:current(s,p,at),...extra};
+    round,pendingRound:running&&!round?roundAt(s,index):null,
+    prefetch:running?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],...extra};
 }
 async function create(db,input,at){
   const name=nickname(input.name);
@@ -160,8 +169,8 @@ async function perform(db,input,at){
         if(correct)p.score++;
         else p.cooldownUntil=at+3000;
         if(s.mode==="speed"&&correct){
-          s.last={answer,winner:p.id,until:at+1500};
-          s.index++;s.nextAt=at+1500;s.roundEndsAt=s.nextAt+25000;
+          s.last={answer,winner:p.id,until:at+SPEED_REVEAL_MS};
+          s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
           if(p.score>=10||s.index>=s.sequence.length)finish(s,at);
         }else if(s.mode==="timeAttack"){
           extra.outcome.answer=answer;
@@ -200,8 +209,8 @@ export async function multiplayerAction(db,input,at=Date.now()){
   }
 }
 export function allowedFrame(state,token,at=Date.now()){
-  if(!validToken(token)||!state.startsAt||at<state.startsAt)return null;
-  const index=state.mode==="speed"?state.index-(at<state.nextAt?1:0)
+  if(!validToken(token)||!state.startsAt||!["playing","finished"].includes(state.phase))return null;
+  const index=state.mode==="speed"?state.index
     :Math.max(0,...state.players.map(p=>p.index));
-  return state.sequence.slice(0,index+1).find(frame=>frame.token===token)||null;
+  return state.sequence.slice(0,index+1+PREFETCH_COUNT).find(frame=>frame.token===token)||null;
 }

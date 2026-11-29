@@ -3,6 +3,7 @@
   const $=id=>document.getElementById(id);
   const view=$("multiplayer-view");
   if(!view)return;
+  const imageCache=window.COMMUNITY_MP_PRELOAD();
   const episodes=window.COMMUNITY_EPISODES||[],byId=Object.fromEntries(episodes.map(ep=>[ep.id,ep]));
   const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
   const name=$("mp-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
@@ -81,8 +82,12 @@
     offset=response.offset;
     const previousMatch=state?.room.match;
     state=data;
-    if(previousMatch!==data.room.match){answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;}
+    if(previousMatch!==data.room.match){
+      answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;
+      imageCache.clear();showFrame(null,true);
+    }
     if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
+    imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[])].filter(Boolean));
     render();
     if(data.outcome){
       const {correct,answer,skipped}=data.outcome;
@@ -133,24 +138,42 @@
         feedback((winner?winner.name+" scored! ":"Time's up. ")+label(s.last.answer));
       }
     }
-    if(state.round?.token!==lastRound){
-      lastRound=state.round?.token||"";
-      selected=null;input.value="";clearSuggestions();
-      imageReady=false;imageFailed=false;
-      if(state.round){
-        image.hidden=false;imageStatus.hidden=false;imageStatus.textContent="Loading screenshot…";
-        image.src=state.round.image;
-      }else{image.removeAttribute("src");image.hidden=true;imageStatus.hidden=false;}
-    }
+    showFrame(state.round);
     skip.hidden=s.mode!=="timeAttack";
     updateClock();
+  }
+  function showFrame(round,force=false){
+    if(!force&&(round?.token||"")===lastRound)return;
+    lastRound=round?.token||"";
+    selected=null;input.value="";clearSuggestions();
+    imageReady=false;imageFailed=false;image.hidden=true;imageStatus.hidden=false;
+    image.removeAttribute("src");image.setAttribute("data-round",lastRound);
+    if(!round)return;
+    imageStatus.textContent="Loading screenshot…";
+    const match=state.room.match;
+    const display=url=>{
+      if(lastRound!==round.token||state?.room.match!==match)return;
+      image.src=url;image.hidden=false;imageStatus.hidden=true;imageReady=true;updateClock();
+    };
+    const cached=imageCache.ready(round);
+    if(cached)display(cached);
+    else imageCache.load(round).then(display).catch(()=>{
+      if(lastRound!==round.token||state?.room.match!==match)return;
+      imageFailed=true;imageStatus.textContent="Screenshot failed to load. Click to retry.";updateClock();
+    });
   }
   function updateClock(){
     if(!active||!state)return;
     const s=state.room,t=now(),playing=s.phase==="playing";
+    // The next opaque round descriptor was already delivered. Activate its
+    // decoded image at the server's scheduled time without another round-trip.
+    if(playing&&!state.round&&state.pendingRound&&t>=Math.max(s.startsAt,s.nextAt||0)&&t<s.endsAt){
+      state.round=state.pendingRound;state.pendingRound=null;showFrame(state.round);
+    }
     const countdown=playing&&t<s.startsAt;
     const lock=state.me.cooldownUntil>t;
-    const ready=playing&&!countdown&&t<s.endsAt&&!!state.round&&!lock&&imageReady;
+    const ready=playing&&!countdown&&t<s.endsAt&&!!state.round&&!lock&&imageReady&&
+      (s.mode!=="speed"||t<s.roundEndsAt);
     const wasDisabled=input.disabled;
     input.disabled=busy||!ready;submit.disabled=busy||!ready;skip.disabled=busy||!ready;
     if(wasDisabled&&!input.disabled)input.focus();
@@ -162,6 +185,7 @@
       if(!state.round)imageStatus.textContent=state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
       else if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
       else if(imageFailed)imageStatus.textContent="Screenshot failed to load. Click to retry.";
+      if(s.mode==="speed"&&Date.now()-lastPoll>=300)poll();
       if((t>=s.endsAt||(!state.round&&!state.me.done&&t>=s.nextAt)||
           (s.mode==="speed"&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
     }else clock.textContent=s.phase==="waiting"?"2–8 players":"Game over";
@@ -194,12 +218,13 @@
   }
   function clearRoom(){
     ++version;state=null;code="";token="";lastRound="";lastReveal="";
-    image.removeAttribute("src");imageReady=false;setRoute("");render();
+    imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
   }
   function activate(show,invitation=""){
     active=show;clearInterval(timer);clearInterval(clockTimer);
     if(!show){++version;return;}
     if(invitation&&invitation!==code){
+      imageCache.clear();
       ++version;state=null;code=invitation;token="";joinCode.value=code;
       try{token=localStorage.getItem(credentialKey(code))||"";}catch(_){}
       lastRound="";render();
@@ -251,9 +276,8 @@
     }else if(event.key==="Enter"&&!suggestions.hidden&&highlighted>=0){event.preventDefault();choose(visible[highlighted]);}
   });
   document.addEventListener("pointerdown",event=>{if(!event.target.closest(".mp-search"))clearSuggestions();});
-  image.addEventListener("load",()=>{imageReady=true;imageFailed=false;imageStatus.hidden=true;updateClock();});
   image.addEventListener("error",()=>{if(!image.getAttribute("src"))return;imageReady=false;imageFailed=true;imageStatus.hidden=false;imageStatus.textContent="Screenshot failed to load. Click to retry.";});
-  imageStatus.addEventListener("click",()=>{if(imageFailed&&state?.round)image.src=state.round.image+"?retry="+Date.now();});
+  imageStatus.addEventListener("click",()=>{if(imageFailed&&state?.round){imageCache.forget(state.round);showFrame(state.round,true);}});
   document.addEventListener("community:multiplayer-view",event=>activate(event.detail.active,event.detail.code));
   document.addEventListener("visibilitychange",()=>{if(active&&!document.hidden)poll();});
   try{name.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}

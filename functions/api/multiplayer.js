@@ -11,13 +11,13 @@ export async function onRequest({request,env}){
     if(!input||typeof input!=="object"||Array.isArray(input))return json({error:"Invalid request."},400);
     const db=env.DB.withSession?env.DB.withSession("first-primary"):env.DB;
     const reading=input.action==="state";
-    const limit=await rateLimit(db,request,reading?"mp-read":"mp-action",reading?6000:300,300);
+    const limit=await rateLimit(db,request,reading?"mp-read":"mp-action",reading?16000:300,300);
     if(limit)return limit;
     if(["create","join"].includes(input.action)){
       const limit=await rateLimit(db,request,"mp-join",30,300);
       if(limit)return limit;
     }else{
-      const limit=await rateLimitSession(db,reading?"mp-player-read":"mp-player-action",input.token,reading?450:180,300);
+      const limit=await rateLimitSession(db,reading?"mp-player-read":"mp-player-action",input.token,reading?1500:180,300);
       if(limit)return limit;
     }
     return await multiplayerAction(db,input);
