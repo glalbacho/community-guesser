@@ -12,6 +12,29 @@ class GameError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
 function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
+function settingsFrom(input={}){
+  requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
+  const settings={winCondition:input.winCondition??"points",targetScore:input.targetScore??10,
+    rounds:input.rounds??10,duration:input.duration??90};
+  requireThat(["points","rounds"].includes(settings.winCondition),"Choose a points goal or a round limit.");
+  requireThat(Number.isInteger(settings.targetScore)&&settings.targetScore>=1&&settings.targetScore<=100,"Choose a points goal between 1 and 100.");
+  requireThat(Number.isInteger(settings.rounds)&&settings.rounds>=1&&settings.rounds<=100,"Choose between 1 and 100 rounds.");
+  requireThat(Number.isInteger(settings.duration)&&settings.duration>=15&&settings.duration<=600,"Choose a duration between 15 and 600 seconds.");
+  return settings;
+}
+const settingsFor=s=>s.settings||settingsFrom();
+function speedFinished(s){
+  const settings=settingsFor(s);
+  return settings.winCondition==="rounds"?s.index>=settings.rounds:s.players.some(p=>p.score>=settings.targetScore);
+}
+function ensureBuffer(s){
+  const index=s.mode==="speed"?s.index:Math.max(0,...s.players.map(p=>p.index));
+  while(s.sequence.length<=index+PREFETCH_COUNT){
+    const more=sequence();
+    if(more[0].episode===s.sequence.at(-1)?.episode)[more[0],more[1]]=[more[1],more[0]];
+    s.sequence.push(...more);
+  }
+}
 function nickname(value){
   const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
   requireThat(/^[\p{L}\p{N} _.-]{1,20}$/u.test(name),"Choose a nickname of 1–20 letters or numbers.");
@@ -55,7 +78,7 @@ function tick(s,at){
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
     s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
     s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
-    if(s.index>=s.sequence.length)finish(s,at);
+    if(speedFinished(s))finish(s,at);else ensureBuffer(s);
     return true;
   }
   return changed;
@@ -67,7 +90,9 @@ function start(s,at){
     p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
   }
   s.phase="playing";s.match=crypto.randomUUID();s.sequence=sequence();
-  s.startsAt=at+3000;s.endsAt=s.startsAt+(s.mode==="timeAttack"?90000:600000);
+  const settings=settingsFor(s);
+  const maxRounds=settings.winCondition==="rounds"?settings.rounds:settings.targetScore*ready.length;
+  s.startsAt=at+3000;s.endsAt=s.startsAt+(s.mode==="timeAttack"?settings.duration*1000:Math.max(600000,maxRounds*25500+1000));
   s.index=0;s.nextAt=s.startsAt;s.roundEndsAt=s.startsAt+25000;
   s.winners=[];s.last=null;
 }
@@ -87,6 +112,7 @@ function snapshot(row,p,at,extra={}){
   const running=s.phase==="playing"&&at<s.endsAt;
   const round=current(s,p,at);
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
+    settings:settingsFor(s),
     host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
     nextAt:s.nextAt||null,roundEndsAt:s.mode==="speed"?s.roundEndsAt||null:null,
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
@@ -99,10 +125,11 @@ function snapshot(row,p,at,extra={}){
 async function create(db,input,at){
   const name=nickname(input.name);
   requireThat(modes.has(input.mode),"Choose Speed or Time Attack.");
+  const settings=settingsFrom(input.settings);
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
     const owner=player(name,at);
-    const state={code,mode:input.mode,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
+    const state={code,mode:input.mode,settings,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
     const result=await db.prepare("INSERT OR IGNORE INTO cg_mp_rooms (code,state,updated_at) VALUES (?,?,?)")
       .bind(code,JSON.stringify(state),at).run();
     if(result.meta?.changes!==1)continue;
@@ -171,11 +198,11 @@ async function perform(db,input,at){
         if(s.mode==="speed"&&correct){
           s.last={answer,winner:p.id,until:at+SPEED_REVEAL_MS};
           s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
-          if(p.score>=10||s.index>=s.sequence.length)finish(s,at);
+          if(speedFinished(s))finish(s,at);else ensureBuffer(s);
         }else if(s.mode==="timeAttack"){
           extra.outcome.answer=answer;
           p.index++;
-          if(s.players.filter(p=>!p.left).every(p=>p.index>=s.sequence.length))finish(s,at);
+          ensureBuffer(s);
         }
         changed=true;break;
       }

@@ -3,9 +3,11 @@
 .mp-card{padding:24px;border:1px solid #4d5765;border-radius:14px;background:#2e3745;margin:16px 0}
 .mp-name-field{display:flex;flex-direction:column;gap:8px;max-width:360px;margin-bottom:20px;font-size:14px;font-weight:600}
 .multiplayer-view input:not([type=checkbox]),.multiplayer-view select{box-sizing:border-box;min-width:0;border:1px solid #728098;background:#222b38;border-radius:8px;padding:12px;color:#f1f4fa;font:inherit}
-.mp-entry-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.mp-entry-grid form{display:flex;flex-direction:column;gap:12px}
+.mp-entry-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.mp-entry-grid form,.mp-create-choice{display:flex;flex-direction:column;gap:12px}
 .mp-entry-grid h3{font-size:18px;margin:0 0 4px}.mp-entry-grid label,.mp-mode-setting{display:flex;flex-direction:column;gap:8px;font-size:13px}
-.mp-entry-grid form+form{border-left:1px solid #566173;padding-left:20px}
+.mp-create-choice{justify-content:center}
+.mp-entry-grid>*+*{border-left:1px solid #566173;padding-left:20px}
+.mp-create-settings{max-width:560px}.mp-settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}.mp-settings-grid label{display:flex;flex-direction:column;gap:8px;font-size:13px}.mp-settings-grid .mp-settings-grid{grid-column:1/-1;margin-bottom:0}
 .mp-button{border:1px solid #7699c4;border-radius:8px;background:#3d679c;color:white;font:inherit;font-size:14px;font-weight:650;padding:11px 17px;cursor:pointer;min-height:44px}
 .mp-button:hover:not(:disabled){filter:brightness(1.15)}.mp-button:disabled{opacity:.45;cursor:default}.mp-button.secondary{background:transparent;border-color:#65748b}
 .mp-status{min-height:20px;color:#c5d2e5;font-size:14px;margin:12px 0}.mp-error{color:#ffb3b8!important}
@@ -23,4 +25,6 @@
 .mp-suggestions button{display:block;width:100%;padding:10px;border:0;background:transparent;color:#edf2fa;text-align:left;font-size:13px;cursor:pointer}
 .mp-suggestions button:hover,.mp-suggestions button.active{background:#3d5476;border-radius:5px}
 .mp-answer-status{min-height:21px;font-size:14px;color:#c8def7;line-height:1.4;margin:12px 0 0}.mp-result{padding:20px;border:1px solid #8da8cf;border-radius:10px;font-size:24px;text-align:center;margin:18px 0;background:#344864}
-@media(max-width:600px){.multiplayer-view{width:calc(100% - 20px);margin-top:55px}.mp-card{padding:17px}.mp-entry-grid{grid-template-columns:1fr}.mp-entry-grid form+form{border-left:0;border-top:1px solid #566173;padding:20px 0 0}.mp-guess-form{flex-wrap:wrap}.mp-search{flex-basis:100%}.mp-guess-form .mp-button{flex:1}.mp-frame{min-height:160px}.mp-player{padding:7px 9px}.mp-lobby-header .mp-button{font-size:12px}.mp-code{font-size:16px}}
+@media(max-width:600px){.multiplayer-view{width:calc(100% - 20px);margin-top:55px}.mp-card{padding:17px}.mp-entry-grid{grid-template-columns:1fr}.mp-entry-grid>*+*{border-left:0;border-top:1px solid #566173;padding:20px 0 0}.mp-guess-form{flex-wrap:wrap}.mp-search{flex-basis:100%}.mp-guess-form .mp-button{flex:1}.mp-frame{min-height:160px}.mp-player{padding:7px 9px}.mp-lobby-header .mp-button{font-size:12px}.mp-code{font-size:16px}}
+
+@media(max-width:600px){.mp-settings-grid{grid-template-columns:1fr}.mp-create-settings .mp-actions .mp-button{flex:1}}

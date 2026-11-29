@@ -15,7 +15,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 // multiplayer server and SQLite. DOM nodes model interactions, not layout.
 function client(db,clock,{code="",storage=new Map()}={}){
   const elements=new Map(),listeners=new Map(),timers=new Map();let timerId=0,copied="";
-  const imageRequests=new Map(),blobUrls=new Set();let blockPoll=false;
+  const imageRequests=new Map(),blobUrls=new Set(),apiRequests=[];let blockPoll=false;
   const location=new URL("https://example.test/#/multiplayer"+(code?"/"+code:""));
   const document={hidden:false,activeElement:null,
     getElementById:id=>elements.get(id)||null,
@@ -36,9 +36,14 @@ function client(db,clock,{code="",storage=new Map()}={}){
     };
     return n;
   }
-  for(const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g))elements.set(match[1],node(match[1],/\bhidden\b/.test(match[0])));
+  for(const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)){
+    const element=node(match[1],/\bhidden\b/.test(match[0]));
+    element.value=match[0].match(/\bvalue="([^"]*)"/)?.[1]||"";
+    elements.set(match[1],element);
+  }
   elements.get("multiplayer-view").hidden=false;
   elements.get("mp-create-mode").value="speed";
+  elements.get("mp-win-condition").value="points";
   class ClockDate extends Date {static now(){return clock.at;}}
   const sandbox={document,Date:ClockDate,AbortController,setTimeout,clearTimeout,queueMicrotask,
     Image:class{async decode(){}},
@@ -50,6 +55,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
     fetch:async(url,options={})=>{
       if(url==="/api/multiplayer"){
         const payload=JSON.parse(options.body);
+        apiRequests.push(payload);
         if(blockPoll&&payload.action==="state")return new Response(JSON.stringify({error:"Test network interruption"}),{status:503});
         return multiplayerAction(db,payload,clock.at);
       }
@@ -59,7 +65,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
   };
   const context=vm.createContext(sandbox);
   vm.runInContext(episodes,context);vm.runInContext(preloadSource,context);vm.runInContext(source,context);
-  return {elements,storage,location,timers,document,imageRequests,blobUrls,copied:()=>copied,
+  return {elements,storage,location,timers,document,imageRequests,blobUrls,apiRequests,copied:()=>copied,
     blockPoll(value){blockPoll=value;},
     frame:()=>elements.get("mp-image").getAttribute("data-round"),
     node:id=>elements.get(id),
@@ -72,10 +78,11 @@ function client(db,clock,{code="",storage=new Map()}={}){
 async function pair(mode="speed"){
   const db=database(),clock={at:Date.now()};
   const host=client(db,clock);host.node("mp-name").value="Host";host.node("mp-create-mode").value=mode;
+  await host.event("mp-create","click");await host.event("mp-create-mode","change");
   await host.event("mp-create-form","submit");
   const code=host.node("mp-code").textContent;
   assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/);
-  const guest=client(db,clock,{code});guest.node("mp-name").value="Guest";
+  const guest=client(db,clock,{code});guest.node("mp-join-name").value="Guest";
   assert.equal(guest.node("mp-join-code").value,code);
   await guest.event("mp-join-form","submit");await host.pulse();
   return {db,clock,host,guest,code};
@@ -165,4 +172,39 @@ test("Speed activates the already buffered next image at its scheduled time even
   assert.equal(h.host.node("mp-image-status").hidden,true);
   assert.equal(h.host.node("mp-guess").disabled,false);
   assert.equal(h.host.imageRequests.get(next),1);
+});
+
+test("Create Lobby opens a settings step without a request; confirming creates the configured lobby",async()=>{
+  const db=database(),clock={at:Date.now()},host=client(db,clock);
+  assert.equal(host.node("mp-entrance").hidden,false);
+  assert.equal(host.node("mp-create-form").hidden,true);
+  await host.event("mp-create","click");
+  assert.equal(host.node("mp-entrance").hidden,true);
+  assert.equal(host.node("mp-create-form").hidden,false);assert.equal(host.apiRequests.length,0);
+  await host.event("mp-setup-back","click");
+  assert.equal(host.node("mp-entrance").hidden,false);assert.equal(host.apiRequests.length,0);
+  await host.event("mp-create","click");host.node("mp-name").value="Host";
+  host.node("mp-win-condition").value="rounds";await host.event("mp-win-condition","change");
+  assert.equal(host.node("mp-goal-title").textContent,"Number of rounds");
+  host.node("mp-goal-limit").value="7";await host.event("mp-create-form","submit");
+  assert.equal(host.node("mp-create-form").hidden,true);assert.equal(host.node("mp-room").hidden,false);
+  assert.match(host.node("mp-rules").textContent,/7 rounds/);
+  assert.equal(host.apiRequests.filter(x=>x.action==="create").length,1);
+  const code=host.node("mp-code").textContent;
+  const guest=client(db,clock,{code});guest.node("mp-join-name").value="Guest";await guest.event("mp-join-form","submit");
+  assert.match(guest.node("mp-rules").textContent,/7 rounds/);
+});
+
+test("Time Attack setup shows duration instead of points and applies it to the game timer",async()=>{
+  const db=database(),clock={at:Date.now()},host=client(db,clock);
+  await host.event("mp-create","click");host.node("mp-name").value="Host";
+  host.node("mp-create-mode").value="timeAttack";await host.event("mp-create-mode","change");
+  assert.equal(host.node("mp-speed-settings").hidden,true);assert.equal(host.node("mp-time-settings").hidden,false);
+  assert.equal(host.node("mp-goal-limit").disabled,true);assert.equal(host.node("mp-duration").disabled,false);
+  host.node("mp-duration").value="120";await host.event("mp-create-form","submit");
+  const code=host.node("mp-code").textContent,guest=client(db,clock,{code});guest.node("mp-join-name").value="Guest";
+  await guest.event("mp-join-form","submit");await host.pulse();
+  await host.event("mp-start","click");
+  const state=(await loadRoom(db,code,clock.at)).state;
+  assert.equal(state.endsAt-state.startsAt,120000);assert.match(host.node("mp-rules").textContent,/120 seconds/);
 });

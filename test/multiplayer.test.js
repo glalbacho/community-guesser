@@ -10,9 +10,9 @@ async function call(db,input,at=BASE){
   const response=await multiplayerAction(db,input,at);
   return {status:response.status,...await response.json()};
 }
-async function lobby(mode="speed"){
+async function lobby(mode="speed",settings){
   const db=database();
-  const a=await call(db,{action:"create",name:"Host",mode});
+  const a=await call(db,{action:"create",name:"Host",mode,settings});
   assert.equal(a.status,200);
   const b=await call(db,{action:"join",code:a.room.code,name:"Guest"});
   assert.equal(b.status,200);
@@ -20,8 +20,8 @@ async function lobby(mode="speed"){
   return {db,host,guest,created:a,joined:b};
 }
 const hidden=async(db,code,at=BASE)=>(await loadRoom(db,code,at)).state;
-async function playing(mode="speed"){
-  const h=await lobby(mode);
+async function playing(mode="speed",settings){
+  const h=await lobby(mode,settings);
   const started=await call(h.db,{...h.host,action:"start"});
   assert.equal(started.status,200);
   return {...h,started,at:started.room.startsAt};
@@ -230,4 +230,66 @@ test("Frame endpoint serves the current image and five buffered images through t
   assert.equal(valid.status,200);assert.equal(valid.headers.get("content-type"),"image/webp");
   assert.equal((await multiplayerFrame({params:{room:host.code,token:future.token},env,request})).status,404);
   assert.equal((await multiplayerFrame({params:{room:host.code,token:"bad"},env,request})).status,404);
+});
+
+test("Lobby settings are validated, shared with guests, and keep existing defaults",async()=>{
+  const {db,host,created,joined}=await lobby("speed",{winCondition:"rounds",rounds:7});
+  assert.equal(created.room.settings.winCondition,"rounds");assert.equal(created.room.settings.rounds,7);
+  assert.deepEqual(joined.room.settings,created.room.settings);
+  const invalid=[{winCondition:"fake"},{rounds:0},{rounds:101},{rounds:2.5},{targetScore:-1},{targetScore:101},{duration:14},{duration:601}];
+  for(const settings of invalid)assert.equal((await call(db,{action:"create",mode:"speed",name:"Host",settings})).status,400);
+  const state=await hidden(db,host.code);delete state.settings;
+  const row=await loadRoom(db,host.code);
+  await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
+    .bind(JSON.stringify(state),BASE,host.code,row.version).run();
+  const old=await call(db,{...host,action:"state"});
+  assert.deepEqual(old.room.settings,{winCondition:"points",targetScore:10,rounds:10,duration:90});
+});
+
+test("A custom Speed points goal ends exactly when that goal is reached",async()=>{
+  const {db,host,at}=await playing("speed",{targetScore:3});
+  for(let i=0;i<3;i++){
+    const s=await hidden(db,host.code,at+i*600),frame=s.sequence[s.index];
+    const response=await call(db,{...host,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+i*600);
+    assert.equal(response.room.players.find(p=>p.id===response.me.id).score,i+1);
+    assert.equal(response.room.phase,i===2?"finished":"playing");
+  }
+});
+
+test("Fixed-round Speed counts solved and timed-out rounds, chooses the best score, and supports draws",async()=>{
+  const h=await playing("speed",{winCondition:"rounds",rounds:3});
+  for(let i=0;i<3;i++){
+    const s=await hidden(h.db,h.host.code,h.at+i*600),frame=s.sequence[s.index];
+    const auth=i===1?h.guest:h.host;
+    const response=await call(h.db,{...auth,action:"guess",match:s.match,round:frame.token,guess:frame.episode},h.at+i*600);
+    assert.equal(response.room.phase,i===2?"finished":"playing");
+    if(i===2)assert.deepEqual(response.room.winners,[s.players[0].id]);
+  }
+  const timed=await playing("speed",{winCondition:"rounds",rounds:1});
+  const end=await call(timed.db,{...timed.host,action:"state"},timed.at+25000);
+  assert.equal(end.room.phase,"finished");assert.equal(end.room.winners.length,2);
+  assert.deepEqual(end.prefetch,[]);
+});
+
+test("Time Attack uses the configured duration and ignores later answers",async()=>{
+  const {db,host,guest,at,started}=await playing("timeAttack",{duration:30});
+  assert.equal(started.room.endsAt-started.room.startsAt,30000);
+  const s=await hidden(db,host.code,at),frame=s.sequence[0];
+  const score=await call(db,{...host,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+29999);
+  assert.equal(score.outcome.correct,true);
+  assert.equal((await call(db,{...guest,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+30000)).status,409);
+  const end=await call(db,{...host,action:"state"},at+30001);
+  assert.equal(end.room.phase,"finished");assert.deepEqual(end.room.winners,[end.me.id]);
+});
+
+test("Larger points goals keep the five-image buffer across the original 110-image sequence",async()=>{
+  const {db,host,guest,at}=await playing("speed",{targetScore:75});
+  for(let i=0;i<149;i++){
+    const time=at+i*600,s=await hidden(db,host.code,time),frame=s.sequence[s.index];
+    assert.ok(frame);
+    const response=await call(db,{...(i%2?guest:host),action:"guess",match:s.match,round:frame.token,guess:frame.episode},time);
+    assert.equal(response.status,200);
+    assert.equal(response.room.phase,i===148?"finished":"playing");
+    if(i<148)assert.equal(response.prefetch.length,5);
+  }
 });

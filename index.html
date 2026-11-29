@@ -244,12 +244,24 @@
       <button type="button" id="multiplayer-back" class="highscores-back">← Back to game</button>
       <h2>Multiplayer</h2>
       <div id="mp-entrance" class="mp-card">
-        <label class="mp-name-field" for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname"></label>
         <div class="mp-entry-grid">
-          <form id="mp-create-form"><h3>Create a lobby</h3><label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option></select></label><button id="mp-create" class="mp-button" type="submit">Create lobby</button></form>
-          <form id="mp-join-form"><h3>Join a lobby</h3><label for="mp-join-code">Lobby code<input id="mp-join-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" required></label><button id="mp-join" class="mp-button" type="submit">Join lobby</button></form>
+          <div class="mp-create-choice"><h3>Create a lobby</h3><button id="mp-create" class="mp-button" type="button">Create lobby</button></div>
+          <form id="mp-join-form"><h3>Join a lobby</h3><label for="mp-join-name">Your nickname<input id="mp-join-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label><label for="mp-join-code">Lobby code<input id="mp-join-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" required></label><button id="mp-join" class="mp-button" type="submit">Join lobby</button></form>
         </div>
       </div>
+      <form id="mp-create-form" class="mp-card mp-create-settings" hidden>
+        <h3>Lobby settings</h3>
+        <div class="mp-settings-grid">
+          <label for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label>
+          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option></select></label>
+          <div id="mp-speed-settings" class="mp-settings-grid">
+            <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="points">First to the points goal</option><option value="rounds">After a fixed number of rounds</option></select></label>
+            <label for="mp-goal-limit"><span id="mp-goal-title">Points to win</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
+          </div>
+          <label id="mp-time-settings" for="mp-duration" hidden>Duration (seconds)<input id="mp-duration" type="number" min="15" max="600" step="1" value="90" disabled></label>
+        </div>
+        <div class="mp-actions"><button id="mp-setup-back" type="button" class="mp-button secondary">Back</button><button id="mp-confirm-create" type="submit" class="mp-button">Enter lobby</button></div>
+      </form>
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>

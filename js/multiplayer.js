@@ -6,7 +6,9 @@
   const imageCache=window.COMMUNITY_MP_PRELOAD();
   const episodes=window.COMMUNITY_EPISODES||[],byId=Object.fromEntries(episodes.map(ep=>[ep.id,ep]));
   const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
-  const name=$("mp-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
+  const name=$("mp-name"),joinName=$("mp-join-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
+  const createSettings=$("mp-create-form"),createMode=$("mp-create-mode");
+  const winCondition=$("mp-win-condition"),goalLimit=$("mp-goal-limit"),duration=$("mp-duration");
   const status=$("mp-status"),members=$("mp-players"),clock=$("mp-clock");
   const start=$("mp-start"),reset=$("mp-reset"),leave=$("mp-leave");
   const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
@@ -14,6 +16,7 @@
   const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
   const title=mode=>mode==="speed"?"Speed":"Time Attack";
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
+  let configuring=false;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
   const credentialKey=room=>"community-guesser-mp-member-v1:"+room;
@@ -25,6 +28,8 @@
     window.history.replaceState(null,"",url);
   }
   function remember(){
+    const nickname=state.room.players.find(p=>p.id===state.me.id)?.name||name.value.trim();
+    name.value=nickname;joinName.value=nickname;
     try{localStorage.setItem(credentialKey(code),token);localStorage.setItem("community-guesser-mp-name",name.value.trim());}catch(_){}
   }
   function report(message,error=false){status.textContent=message;status.classList.toggle("mp-error",error);}
@@ -87,6 +92,7 @@
       imageCache.clear();showFrame(null,true);
     }
     if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
+    configuring=false;
     imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[])].filter(Boolean));
     render();
     if(data.outcome){
@@ -98,15 +104,17 @@
   }
   function render(){
     const s=state?.room;
-    entrance.hidden=!!s;roomPanel.hidden=!s;
+    entrance.hidden=!!s||configuring;createSettings.hidden=!!s||!configuring;roomPanel.hidden=!s;
     if(!s){gamePanel.hidden=true;return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
     $("mp-room-title").textContent=title(s.mode);
     mode.value=s.mode;mode.disabled=!host||!waiting||busy;
     $("mp-mode-setting").hidden=!waiting;
-    rules.textContent=s.mode==="speed"?"First to 10 points · first correct answer wins the round · wrong answer locks you for 3 seconds."
-      :"90 seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
+    const settings=s.settings||{winCondition:"points",targetScore:10,rounds:10,duration:90};
+    const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
+    rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
+      :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
     members.replaceChildren();
     s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
       const row=document.createElement("li");
@@ -181,7 +189,7 @@
     else if(playing){
       const deadline=s.mode==="timeAttack"?s.endsAt:state.round?s.roundEndsAt:s.nextAt;
       clock.textContent=s.mode==="timeAttack"?Math.max(0,Math.ceil((deadline-t)/1000))+"s"
-        :state.round?"Round "+state.round.number+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
+        :state.round?"Round "+state.round.number+(s.settings?.winCondition==="rounds"?" / "+s.settings.rounds:"")+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
       if(!state.round)imageStatus.textContent=state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
       else if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
       else if(imageFailed)imageStatus.textContent="Screenshot failed to load. Click to retry.";
@@ -208,15 +216,16 @@
   async function mutate(action,details={}){
     if(busy)return;
     ++version;busy=true;updateClock();start.disabled=true;reset.disabled=true;
-    $("mp-create").disabled=true;$("mp-join").disabled=true;
+    $("mp-create").disabled=true;$("mp-join").disabled=true;$("mp-confirm-create").disabled=true;$("mp-setup-back").disabled=true;
     try{apply(await request(action,details));}
     catch(error){report(error.name==="AbortError"?"Connection timed out. Reconnecting…":error.message,true);}
     finally{
-      busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;
+      busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;$("mp-confirm-create").disabled=false;$("mp-setup-back").disabled=false;
       if(state){render();if(active&&!input.disabled)input.focus();}
     }
   }
   function clearRoom(){
+    configuring=false;
     ++version;state=null;code="";token="";lastRound="";lastReveal="";
     imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
   }
@@ -224,6 +233,7 @@
     active=show;clearInterval(timer);clearInterval(clockTimer);
     if(!show){++version;return;}
     if(invitation&&invitation!==code){
+      configuring=false;
       imageCache.clear();
       ++version;state=null;code=invitation;token="";joinCode.value=code;
       try{token=localStorage.getItem(credentialKey(code))||"";}catch(_){}
@@ -235,15 +245,33 @@
     timer=setInterval(poll,1000);clockTimer=setInterval(updateClock,100);
     render();
   }
-  $("mp-create-form").addEventListener("submit",event=>{
+  function updateDraftSettings(){
+    const speed=createMode.value==="speed";
+    $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=speed;
+    winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=speed;
+    $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
+  }
+  $("mp-create").addEventListener("click",()=>{
+    if(busy)return;configuring=true;report("");updateDraftSettings();render();name.focus();
+  });
+  $("mp-setup-back").addEventListener("click",()=>{
+    configuring=false;report("");render();$("mp-create").focus();
+  });
+  createMode.addEventListener("change",updateDraftSettings);
+  winCondition.addEventListener("change",updateDraftSettings);
+  createSettings.addEventListener("submit",event=>{
     event.preventDefault();if(busy)return;
-    mutate("create",{name:name.value,mode:$("mp-create-mode").value});
+    const limit=Number(goalLimit.value);
+    const speed=createMode.value==="speed";
+    mutate("create",{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"points",
+      targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
+      duration:speed?90:Number(duration.value)}});
   });
   $("mp-join-form").addEventListener("submit",event=>{
     event.preventDefault();if(busy)return;
     const target=joinCode.value.trim().toUpperCase();
     let saved="";try{saved=localStorage.getItem(credentialKey(target))||"";}catch(_){}
-    mutate("join",{name:name.value,code:target,token:saved});
+    mutate("join",{name:joinName.value,code:target,token:saved});
   });
   mode.addEventListener("change",()=>mutate("mode",{mode:mode.value}));
   start.addEventListener("click",()=>mutate("start"));
@@ -280,6 +308,7 @@
   imageStatus.addEventListener("click",()=>{if(imageFailed&&state?.round){imageCache.forget(state.round);showFrame(state.round,true);}});
   document.addEventListener("community:multiplayer-view",event=>activate(event.detail.active,event.detail.code));
   document.addEventListener("visibilitychange",()=>{if(active&&!document.hidden)poll();});
-  try{name.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
+  try{name.value=joinName.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
+  updateDraftSettings();
   activate(!view.hidden,routeCode());
 })();
