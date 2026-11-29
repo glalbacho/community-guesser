@@ -1257,14 +1257,15 @@
   }
   function importMemeFrame(source){
     if(!source)return;
+    const sources=Array.isArray(source)?source:[source];
     // Import synchronously while the source still has its visible rendering.
-    window.dispatchEvent(new CustomEvent("community:meme-import",{detail:{source}}));
+    window.dispatchEvent(new CustomEvent("community:meme-import",{detail:{source:sources[0],sources}}));
     closeMemePicker();
     navigateTo("meme");
   }
   function openMemePicker(){
     if(!currentRound||remoteBusy)return;
-    const timelineImages=isTimeline()?Array.from(timelineCards.querySelectorAll("img")):[];
+    const timelineImages=isTimeline()?Array.from(new Map(Array.from(timelineCards.querySelectorAll("img")).map(img=>[img.src,img])).values()):[];
     const frames=currentRound.frames||[];
     const visible=imageBox.querySelector("canvas, img");
     const count=isTimeline()?timelineImages.length:frames.length;
@@ -1276,6 +1277,30 @@
     }
     memePickerGrid.replaceChildren();
     const round=currentRound;
+    const heading=$("meme-frame-picker-title");
+    heading.textContent="Which frame do you want to make a meme with?";
+    let comic=false;
+    const chosen=[];
+    const toolbar=document.createElement("div");
+    toolbar.className="meme-selection-toolbar";
+    const single=document.createElement("button"),four=document.createElement("button"),confirm=document.createElement("button");
+    for(const b of [single,four,confirm])b.type="button";
+    single.textContent="Single frame";four.textContent="4-frame comic";
+    const sync=()=>{
+      single.setAttribute("aria-pressed",String(!comic));four.setAttribute("aria-pressed",String(comic));
+      confirm.hidden=!comic;confirm.disabled=chosen.length!==4;
+      confirm.textContent="Create comic ("+chosen.length+"/4)";
+      heading.textContent=comic?"Select four frames in comic order":"Which frame do you want to make a meme with?";
+      memePickerGrid.querySelectorAll(".meme-picker-card").forEach(b=>{
+        const i=chosen.indexOf(b);b.dataset.selection=i<0?"":String(i+1);
+        b.setAttribute("aria-pressed",String(i>=0));
+      });
+    };
+    single.onclick=()=>{comic=false;chosen.length=0;sync();};
+    four.onclick=()=>{comic=true;chosen.length=0;sync();};
+    confirm.onclick=()=>{if(chosen.length===4)importMemeFrame(chosen.map(b=>b.querySelector("img, canvas")));};
+    if(count>=4){toolbar.append(single,four,confirm);memePickerGrid.appendChild(toolbar);}
+    sync();
     const add=(index,source,frame)=>{
       const choice=document.createElement("button");
       choice.type="button";choice.className="meme-picker-card";
@@ -1294,7 +1319,12 @@
       paint();
       if(frame?.status==="loading"||frame?.status==="pending")frame.ready?.then(paint);
       else if(frame&&frame.status!=="ready"&&frame.status!=="error")frame.ready?.then(paint);
-      choice.addEventListener("click",()=>importMemeFrame(preview.querySelector("img, canvas")));
+      choice.addEventListener("click",()=>{
+        if(!comic){importMemeFrame(preview.querySelector("img, canvas"));return;}
+        const i=chosen.indexOf(choice);
+        if(i>=0)chosen.splice(i,1);else if(chosen.length<4)chosen.push(choice);
+        sync();
+      });
     };
     if(isTimeline())timelineImages.forEach((source,index)=>add(index,source,null));
     else frames.forEach((frame,index)=>add(index,null,frame));
@@ -2185,8 +2215,45 @@
   }
   async function revealTimelineInPlace(correct) {
     if(isGrouping()){
-      timelineRevealed=true;groupSlots=timelineSortedIds();groupPool=[];groupSelected=null;
-      renderGrouping(true,correct);return;
+      timelineRevealed=true;
+      const submitted=groupSlots.slice();
+      const solution=timelineSortedIds();
+      groupSlots=solution;groupPool=[];groupSelected=null;
+      renderGrouping(true,correct);
+      if(!correct){
+        const size=gameFormat()==="endTagPairs"?2:4;
+        const solutions=[];
+        for(let i=0;i<solution.length;i+=size)solutions.push(solution.slice(i,i+size));
+        const review=document.createElement("div");review.className="group-review";
+        const heading=document.createElement("h3");heading.textContent="Your answer";review.appendChild(heading);
+        const legend=document.createElement("p");legend.textContent="Green: correct · Yellow: wrong position · Red: wrong episode";review.appendChild(legend);
+        const groups=document.createElement("div");groups.className="group-targets";
+        for(let n=0;n<submitted.length;n+=size){
+          const row=submitted.slice(n,n+size);
+          const ranked=solutions.map(g=>({g,score:row.filter(t=>g.includes(t)).length})).sort((a,b)=>b.score-a.score);
+          const expected=ranked[0]?.g||[];
+          const group=document.createElement("section");group.className="group-target";
+          const title=document.createElement("h3");title.textContent="Group "+(n/size+1);group.appendChild(title);
+          const slots=document.createElement("div");slots.className="group-slots";slots.style.gridTemplateColumns="repeat("+size+",minmax(0,1fr))";
+          row.forEach((token,k)=>{
+            const cell=document.createElement("div");cell.className="group-review-cell";
+            const state=!expected.includes(token)?"wrong":size===2||expected[k]===token?"right":"position";
+            cell.dataset.result=state;
+            if(token){const img=document.createElement("img");img.src=currentRound.timelineImages[token];img.alt="Community screenshot";cell.appendChild(img);}
+            const labelNode=document.createElement("span");
+            const actual=solutions.find(g=>g.includes(token));
+            const episode=currentRound.timelineAnswerLabels?.[token];
+            labelNode.textContent=(byId[episode]?label(byId[episode]):"Unknown")+" · "+(size===4?["Beginning","Middle","End","End tag"][actual?.indexOf(token)]||"Unknown":"");
+            cell.appendChild(labelNode);slots.appendChild(cell);
+          });
+          group.appendChild(slots);groups.appendChild(group);
+        }
+        review.appendChild(groups);
+        const title=document.createElement("h3");title.textContent="Correct solution — left to right";
+        timelineCards.prepend(review,title);
+        timelineInstruction.textContent="Review your answer and the correct solution.";
+      }
+      return;
     }
     timelineRevealed=true;
     updateTimelineEpisodeHint();
