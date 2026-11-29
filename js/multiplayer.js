@@ -14,11 +14,17 @@
   const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
   const suggestions=$("mp-suggestions"),image=$("mp-image"),imageStatus=$("mp-image-status");
   const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
-  const title=mode=>mode==="speed"?"Speed":"Time Attack";
+  const title=mode=>({speed:"Speed",timeAttack:"Time Attack",memeBattle:"Make it a Meme"})[mode];
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
   let configuring=false;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
+  const memeUI=window.COMMUNITY_MEME_BATTLE_UI({cache:imageCache,now:()=>now(),isActive:()=>active,send:mutate,
+    save:async details=>{
+      const generation=version,currentCode=code;
+      try{const response=await request("meme-draft",details);if(generation===version&&code===currentCode){apply(response);return true;}}
+      catch(_){}return false;
+    }});
   const credentialKey=room=>"community-guesser-mp-member-v1:"+room;
   const label=id=>byId[id]?id+" "+byId[id].title:id;
   const now=()=>Date.now()+offset;
@@ -89,11 +95,11 @@
     state=data;
     if(previousMatch!==data.room.match){
       answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;
-      imageCache.clear();showFrame(null,true);
+      imageCache.clear();memeUI.clear();showFrame(null,true);
     }
     if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
     configuring=false;
-    imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[])].filter(Boolean));
+    imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[]),...(data.meme?.frames||[])].filter(Boolean));
     render();
     if(data.outcome){
       const {correct,answer,skipped}=data.outcome;
@@ -105,7 +111,7 @@
   function render(){
     const s=state?.room;
     entrance.hidden=!!s||configuring;createSettings.hidden=!!s||!configuring;roomPanel.hidden=!s;
-    if(!s){gamePanel.hidden=true;return;}
+    if(!s){gamePanel.hidden=true;memeUI.clear();return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
     $("mp-room-title").textContent=title(s.mode);
@@ -114,6 +120,7 @@
     const settings=s.settings||{winCondition:"points",targetScore:10,rounds:10,duration:90};
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
     rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
+      :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · most points wins."
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
     members.replaceChildren();
     s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
@@ -130,7 +137,8 @@
     start.disabled=busy||s.players.filter(p=>p.online&&!p.left).length<2;
     reset.hidden=!finished||!host;reset.disabled=busy;
     leave.disabled=busy;
-    gamePanel.hidden=waiting||finished||s.phase==="closed";
+    gamePanel.hidden=s.mode==="memeBattle"||waiting||finished||s.phase==="closed";
+    memeUI.render(state,busy);
     result.hidden=!finished;
     if(finished){
       const winners=s.winners.map(id=>s.players.find(p=>p.id===id)?.name).filter(Boolean);
@@ -173,6 +181,7 @@
   function updateClock(){
     if(!active||!state)return;
     const s=state.room,t=now(),playing=s.phase==="playing";
+    if(s.mode==="memeBattle"){memeUI.tick();return;}
     // The next opaque round descriptor was already delivered. Activate its
     // decoded image at the server's scheduled time without another round-trip.
     if(playing&&!state.round&&state.pendingRound&&t>=Math.max(s.startsAt,s.nextAt||0)&&t<s.endsAt){
@@ -215,26 +224,26 @@
   }
   async function mutate(action,details={}){
     if(busy)return;
-    ++version;busy=true;updateClock();start.disabled=true;reset.disabled=true;
+    ++version;busy=true;memeUI.render(state,busy);updateClock();start.disabled=true;reset.disabled=true;
     $("mp-create").disabled=true;$("mp-join").disabled=true;$("mp-confirm-create").disabled=true;$("mp-setup-back").disabled=true;
     try{apply(await request(action,details));}
     catch(error){report(error.name==="AbortError"?"Connection timed out. Reconnecting…":error.message,true);}
     finally{
       busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;$("mp-confirm-create").disabled=false;$("mp-setup-back").disabled=false;
-      if(state){render();if(active&&!input.disabled)input.focus();}
+      if(state){render();if(active&&state.room.mode!=="memeBattle"&&!input.disabled)input.focus();}
     }
   }
   function clearRoom(){
     configuring=false;
     ++version;state=null;code="";token="";lastRound="";lastReveal="";
-    imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
+    memeUI.clear();imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
   }
   function activate(show,invitation=""){
     active=show;clearInterval(timer);clearInterval(clockTimer);
     if(!show){++version;return;}
     if(invitation&&invitation!==code){
       configuring=false;
-      imageCache.clear();
+      imageCache.clear();memeUI.clear();
       ++version;state=null;code=invitation;token="";joinCode.value=code;
       try{token=localStorage.getItem(credentialKey(code))||"";}catch(_){}
       lastRound="";render();
@@ -246,9 +255,10 @@
     render();
   }
   function updateDraftSettings(){
-    const speed=createMode.value==="speed";
-    $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=speed;
-    winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=speed;
+    const speed=createMode.value==="speed",timed=createMode.value==="timeAttack",meme=createMode.value==="memeBattle";
+    $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
+    winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=!timed;
+    for(const id of ["mp-meme-rounds","mp-caption-time","mp-meme-frames"])$(id).disabled=!meme;
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
   }
   $("mp-create").addEventListener("click",()=>{
@@ -265,7 +275,8 @@
     const speed=createMode.value==="speed";
     mutate("create",{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"points",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
-      duration:speed?90:Number(duration.value)}});
+      duration:createMode.value==="timeAttack"?Number(duration.value):90,
+      ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value)}:{})}});
   });
   $("mp-join-form").addEventListener("submit",event=>{
     event.preventDefault();if(busy)return;

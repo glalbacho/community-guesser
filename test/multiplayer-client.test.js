@@ -24,7 +24,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
   };
   function node(id,hidden=false){
     const classes=new Set(),events=new Map(),attrs=new Map();let src="";
-    const n={id,hidden,disabled:false,value:"",children:[],textContent:"",events,
+    const n={getContext:()=>new Proxy({measureText:text=>({width:text.length*10})},{get:(target,key)=>target[key]||(()=>{})}),id,hidden,disabled:false,value:"",children:[],textContent:"",events,
       classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
       setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)||null,
       removeAttribute(k){attrs.delete(k);if(k==="src")src="";},
@@ -44,6 +44,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
   elements.get("multiplayer-view").hidden=false;
   elements.get("mp-create-mode").value="speed";
   elements.get("mp-win-condition").value="points";
+  elements.get("mp-meme-frames").value="1";
   class ClockDate extends Date {static now(){return clock.at;}}
   const sandbox={document,Date:ClockDate,AbortController,setTimeout,clearTimeout,queueMicrotask,
     Image:class{async decode(){}},
@@ -64,7 +65,8 @@ function client(db,clock,{code="",storage=new Map()}={}){
     }
   };
   const context=vm.createContext(sandbox);
-  vm.runInContext(episodes,context);vm.runInContext(preloadSource,context);vm.runInContext(source,context);
+  vm.runInContext(episodes,context);vm.runInContext(preloadSource,context);vm.runInContext(readFileSync(new URL("../js/meme-renderer.js",import.meta.url),"utf8"),context);
+  vm.runInContext(readFileSync(new URL("../js/multiplayer-meme.js",import.meta.url),"utf8"),context);vm.runInContext(source,context);
   return {elements,storage,location,timers,document,imageRequests,blobUrls,apiRequests,copied:()=>copied,
     blockPoll(value){blockPoll=value;},
     frame:()=>elements.get("mp-image").getAttribute("data-round"),
@@ -75,10 +77,11 @@ function client(db,clock,{code="",storage=new Map()}={}){
     async activate(active){listeners.get("community:multiplayer-view")({detail:{active,code}});await settle();}
   };
 }
-async function pair(mode="speed"){
+async function pair(mode="speed",settings={}){
   const db=database(),clock={at:Date.now()};
   const host=client(db,clock);host.node("mp-name").value="Host";host.node("mp-create-mode").value=mode;
   await host.event("mp-create","click");await host.event("mp-create-mode","change");
+  for(const [id,value] of Object.entries(settings))host.node(id).value=String(value);
   await host.event("mp-create-form","submit");
   const code=host.node("mp-code").textContent;
   assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/);
@@ -207,4 +210,34 @@ test("Time Attack setup shows duration instead of points and applies it to the g
   await host.event("mp-start","click");
   const state=(await loadRoom(db,code,clock.at)).state;
   assert.equal(state.endsAt-state.startsAt,120000);assert.match(host.node("mp-rules").textContent,/120 seconds/);
+});
+
+test("Meme Battle clients create, autosave private captions, restore on reload, vote and show the final winner",async()=>{
+  const h=await pair("memeBattle",{"mp-meme-rounds":1});
+  assert.match(h.host.node("mp-rules").textContent,/1 round · 90 seconds/);
+  assert.equal(h.host.node("mp-meme-settings").hidden,false);
+  let s=await begin(h);await settle();await settle();
+  assert.equal(h.host.node("mp-game").hidden,true);assert.equal(h.host.node("mp-meme-game").hidden,false);
+  assert.equal(h.host.node("mp-meme-submit").disabled,true);
+  const field=client=>client.node("mp-meme-fields").children[0].children[1].children[0];
+  const type=async(client,text)=>{const input=field(client);input.value=text;input.events.get("input")();await settle();};
+  await type(h.host,"Host joke");
+  assert.equal(h.host.node("mp-meme-submit").disabled,false);
+  const reloaded=client(h.db,h.clock,{code:h.code,storage:h.host.storage});await settle();await settle();
+  assert.equal(field(reloaded).value,"Host joke");
+  await h.guest.pulse();assert.equal(field(h.guest).value,"");assert.equal(h.guest.node("mp-meme-gallery").children.length,0);
+  await type(h.guest,"Guest joke");
+  await h.host.event("mp-meme-submit","click");assert.equal(field(h.host).disabled,true);
+  await h.guest.event("mp-meme-submit","click");await h.host.pulse();await settle();
+  assert.equal(h.host.node("mp-meme-editor").hidden,true);assert.equal(h.host.node("mp-meme-gallery").children.length,2);
+  for(const person of [h.host,h.guest]){
+    const other=person.node("mp-meme-gallery").children.find(card=>card.children.length===3);
+    assert.ok(other);const like=other.children[2].children[0];like.events.get("click")();await settle();
+    await person.event("mp-meme-vote-done","click");
+  }
+  await h.host.pulse();assert.match(h.host.node("mp-meme-phase").textContent,/Round results/);
+  s=(await loadRoom(h.db,h.code,h.clock.at)).state;assert.deepEqual(s.players.map(p=>p.score),[1000,1000]);
+  h.clock.at=s.meme.endsAt;await h.host.pulse();await h.guest.pulse();
+  assert.equal(h.host.node("mp-result").textContent,"Draw: Host, Guest");
+  await h.host.event("mp-reset","click");assert.equal(h.host.node("mp-meme-game").hidden,true);
 });

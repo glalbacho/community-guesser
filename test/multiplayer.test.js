@@ -243,7 +243,7 @@ test("Lobby settings are validated, shared with guests, and keep existing defaul
   await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
     .bind(JSON.stringify(state),BASE,host.code,row.version).run();
   const old=await call(db,{...host,action:"state"});
-  assert.deepEqual(old.room.settings,{winCondition:"points",targetScore:10,rounds:10,duration:90});
+  assert.deepEqual(old.room.settings,{winCondition:"points",targetScore:10,rounds:10,duration:90,memeRounds:3,captionTime:90,memeFrames:1});
 });
 
 test("A custom Speed points goal ends exactly when that goal is reached",async()=>{

@@ -253,19 +253,24 @@
         <h3>Lobby settings</h3>
         <div class="mp-settings-grid">
           <label for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label>
-          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option></select></label>
+          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Make it a Meme</option></select></label>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="points">First to the points goal</option><option value="rounds">After a fixed number of rounds</option></select></label>
             <label for="mp-goal-limit"><span id="mp-goal-title">Points to win</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
           </div>
           <label id="mp-time-settings" for="mp-duration" hidden>Duration (seconds)<input id="mp-duration" type="number" min="15" max="600" step="1" value="90" disabled></label>
+          <div id="mp-meme-settings" class="mp-settings-grid" hidden>
+            <label for="mp-meme-rounds">Rounds<input id="mp-meme-rounds" type="number" min="1" max="10" step="1" value="3" disabled required></label>
+            <label for="mp-caption-time">Creation time (seconds)<input id="mp-caption-time" type="number" min="30" max="300" step="15" value="90" disabled required></label>
+            <label for="mp-meme-frames">Layout<select id="mp-meme-frames" disabled><option value="1">Single frame</option><option value="4">Four-frame comic</option></select></label>
+          </div>
         </div>
         <div class="mp-actions"><button id="mp-setup-back" type="button" class="mp-button secondary">Back</button><button id="mp-confirm-create" type="submit" class="mp-button">Enter lobby</button></div>
       </form>
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
-        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option></select></label>
+        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Make it a Meme</option></select></label>
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
@@ -280,6 +285,18 @@
         </form>
         <p id="mp-answer-status" class="mp-answer-status" role="status" aria-live="polite"></p>
       </section>
+      <section id="mp-meme-game" class="mp-card" hidden>
+        <div class="mp-meme-heading"><h3 id="mp-meme-phase">Create your meme</h3><div id="mp-meme-clock" class="mp-clock" role="timer"></div></div>
+        <p id="mp-meme-status" class="mp-status" role="status" aria-live="polite"></p>
+        <button id="mp-meme-retry" class="mp-button secondary" type="button" hidden>Retry loading images</button>
+        <div id="mp-meme-editor" class="mp-meme-editor">
+          <canvas id="mp-meme-canvas" class="mp-meme-canvas" aria-label="Your meme preview"></canvas>
+          <div class="mp-meme-controls"><label for="mp-meme-style">Caption style<select id="mp-meme-style"><option value="impact">Classic meme</option><option value="bars">White bars</option></select></label><div id="mp-meme-fields"></div><button id="mp-meme-submit" class="mp-button" type="button">Submit meme</button></div>
+        </div>
+        <div id="mp-meme-gallery" class="mp-meme-gallery" hidden></div>
+        <button id="mp-meme-vote-done" class="mp-button" type="button" hidden>Finish voting</button>
+      </section>
+
     </section>
     <section id="options-view" class="settings-view" aria-label="Settings" hidden>
       <button type="button" id="options-back" class="highscores-back">← Back to game</button>
@@ -373,8 +390,10 @@
   <script src="js/swipe.js"></script>
   <script src="js/sounds.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/meme-renderer.js"></script>
   <script src="js/meme.js"></script>
   <script src="js/multiplayer-preload.js"></script>
+  <script src="js/multiplayer-meme.js"></script>
   <script src="js/multiplayer.js"></script>
 </body>
 </html>

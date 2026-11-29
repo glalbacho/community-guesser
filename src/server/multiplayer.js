@@ -1,10 +1,11 @@
 import {EPISODES, secureRandomInt, json} from "./engine.js";
 import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
+import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme} from "./meme-battle.js";
 
 const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const validCode=code=>typeof code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(code);
 const validToken=token=>typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token);
-const modes=new Set(["speed","timeAttack"]),episodes=new Set(EPISODES);
+const modes=new Set(["speed","timeAttack","memeBattle"]),episodes=new Set(EPISODES);
 const EXPIRES=2*60*60*1000,HEARTBEAT=15000,OFFLINE=60000;
 export const PREFETCH_COUNT=5;
 const SPEED_REVEAL_MS=500;
@@ -15,14 +16,18 @@ function requireThat(condition,message,status=400){if(!condition)throw new GameE
 function settingsFrom(input={}){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
   const settings={winCondition:input.winCondition??"points",targetScore:input.targetScore??10,
-    rounds:input.rounds??10,duration:input.duration??90};
+    rounds:input.rounds??10,duration:input.duration??90,memeRounds:input.memeRounds??3,
+    captionTime:input.captionTime??90,memeFrames:input.memeFrames??1};
   requireThat(["points","rounds"].includes(settings.winCondition),"Choose a points goal or a round limit.");
   requireThat(Number.isInteger(settings.targetScore)&&settings.targetScore>=1&&settings.targetScore<=100,"Choose a points goal between 1 and 100.");
   requireThat(Number.isInteger(settings.rounds)&&settings.rounds>=1&&settings.rounds<=100,"Choose between 1 and 100 rounds.");
   requireThat(Number.isInteger(settings.duration)&&settings.duration>=15&&settings.duration<=600,"Choose a duration between 15 and 600 seconds.");
+  requireThat(Number.isInteger(settings.memeRounds)&&settings.memeRounds>=1&&settings.memeRounds<=10,"Choose between 1 and 10 meme rounds.");
+  requireThat(Number.isInteger(settings.captionTime)&&settings.captionTime>=30&&settings.captionTime<=300,"Choose between 30 and 300 seconds to create a meme.");
+  requireThat([1,4].includes(settings.memeFrames),"Choose one frame or a four-frame comic.");
   return settings;
 }
-const settingsFor=s=>s.settings||settingsFrom();
+const settingsFor=s=>({...settingsFrom(),...s.settings});
 function speedFinished(s){
   const settings=settingsFor(s);
   return settings.winCondition==="rounds"?s.index>=settings.rounds:s.players.some(p=>p.score>=settings.targetScore);
@@ -63,7 +68,7 @@ function sequence(){
 function finish(s,at){
   s.phase="finished";s.finishedAt=at;
   const players=s.players.filter(p=>!p.left);
-  const best=Math.max(0,...players.map(p=>p.score));
+  const best=players.length?Math.max(...players.map(p=>p.score)):0;
   s.winners=players.filter(p=>p.score===best).map(p=>p.id);
 }
 function tick(s,at){
@@ -75,6 +80,7 @@ function tick(s,at){
   }
   if(s.phase!=="playing")return changed;
   if(at>=s.endsAt){finish(s,at);return true;}
+  if(s.mode==="memeBattle")return tickMeme(s,at,finish)||changed;
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
     s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
     s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
@@ -89,7 +95,12 @@ function start(s,at){
   for(const p of s.players){
     p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
   }
-  s.phase="playing";s.match=crypto.randomUUID();s.sequence=sequence();
+  s.settings=settingsFor(s);
+  s.phase="playing";s.match=crypto.randomUUID();s.sequence=s.mode==="memeBattle"?[]:sequence();
+  if(s.mode==="memeBattle"){
+    s.startsAt=at+3000;s.endsAt=at+6*60*60*1000;s.winners=[];s.last=null;s.meme=null;
+    beginMemeRound(s,at);return;
+  }
   const settings=settingsFor(s);
   const maxRounds=settings.winCondition==="rounds"?settings.rounds:settings.targetScore*ready.length;
   s.startsAt=at+3000;s.endsAt=s.startsAt+(s.mode==="timeAttack"?settings.duration*1000:Math.max(600000,maxRounds*25500+1000));
@@ -97,6 +108,7 @@ function start(s,at){
   s.winners=[];s.last=null;
 }
 function current(s,p,at){
+  if(s.mode==="memeBattle")return null;
   if(s.phase!=="playing"||at<s.startsAt||at>=s.endsAt)return null;
   if(s.mode==="speed"&&at<s.nextAt)return null;
   const index=s.mode==="speed"?s.index:p.index;
@@ -119,12 +131,13 @@ function snapshot(row,p,at,extra={}){
       online:online(p,at),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:s.mode==="speed"?s.last||null:null},
     me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
-    round,pendingRound:running&&!round?roundAt(s,index):null,
-    prefetch:running?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],...extra};
+    round,pendingRound:running&&s.mode!=="memeBattle"&&!round?roundAt(s,index):null,
+    prefetch:running&&s.mode!=="memeBattle"?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
+    ...(s.mode==="memeBattle"?{meme:publicMeme(s,p)}:{}),...extra};
 }
 async function create(db,input,at){
   const name=nickname(input.name);
-  requireThat(modes.has(input.mode),"Choose Speed or Time Attack.");
+  requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
   const settings=settingsFrom(input.settings);
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
@@ -141,7 +154,7 @@ async function create(db,input,at){
 }
 async function perform(db,input,at){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","state","mode","start","guess","skip","reset","leave"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","state","mode","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-vote-done"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
   const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
   requireThat(validCode(code),"Enter the six-character lobby code.");
@@ -168,7 +181,7 @@ async function perform(db,input,at){
     switch(input.action){
       case "mode":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
-        requireThat(modes.has(input.mode),"Choose Speed or Time Attack.");
+        requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
         s.mode=input.mode;changed=true;break;
       case "start":
         hostOnly();requireThat(s.phase==="waiting","The game has already started.",409);
@@ -177,9 +190,10 @@ async function perform(db,input,at){
         hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
         s.players=s.players.filter(p=>!p.left);
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
-        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;
+        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;s.meme=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
       case "guess":case "skip":{
+        requireThat(s.mode!=="memeBattle","Use the meme editor in this mode.");
         requireThat(s.phase==="playing","The game is not running.",409);
         requireThat(at>=s.startsAt,"The countdown is still running.",409);
         const round=current(s,p,at);
@@ -206,6 +220,9 @@ async function perform(db,input,at){
         }
         changed=true;break;
       }
+      case "meme-draft":case "meme-submit":case "meme-vote":case "meme-vote-done":
+        requireThat(s.mode==="memeBattle","This lobby is not playing Meme Battle.");
+        memeAction(s,p,input,at);changed=true;break;
       case "leave":{
         p.left=true;changed=true;
         const remaining=s.players.filter(p=>!p.left);
@@ -231,12 +248,13 @@ export async function multiplayerAction(db,input,at=Date.now()){
     await setupMultiplayer(db);
     return json(await perform(db,input,at));
   }catch(error){
-    if(error instanceof GameError)return json({error:error.message},error.status);
+    if(error instanceof GameError||error instanceof MemeError)return json({error:error.message},error.status);
     throw error;
   }
 }
 export function allowedFrame(state,token,at=Date.now()){
   if(!validToken(token)||!state.startsAt||!["playing","finished"].includes(state.phase))return null;
+  if(state.mode==="memeBattle")return state.sequence.find(frame=>frame.token===token)||null;
   const index=state.mode==="speed"?state.index
     :Math.max(0,...state.players.map(p=>p.index));
   return state.sequence.slice(0,index+1+PREFETCH_COUNT).find(frame=>frame.token===token)||null;
