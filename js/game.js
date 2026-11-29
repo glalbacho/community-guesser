@@ -84,6 +84,9 @@
   const optionShowOnFocus = $("option-show-on-focus"), optionAutoFocus = $("option-auto-focus");
   const optionRevealAfterGuess = $("option-reveal-after-guess");
   const optionTimelineSpeed = $("option-timeline-speed");
+  const optionSounds = $("option-sounds"), optionSoundCorrect = $("option-sound-correct");
+  const optionSoundWrong = $("option-sound-wrong");
+  const sounds = window.COMMUNITY_SOUNDS;
   const timelineDurations = {fast:300,normal:700,slow:1300};
   const answerReveal = $("answer-reveal"), answerRevealTitle = $("answer-reveal-title");
   const answerRevealDetail = $("answer-reveal-detail"), answerRevealItems = $("answer-reveal-items");
@@ -129,6 +132,7 @@
   let customLives = 3, customSeasons = [1,2,3,4,5,6], customStarted = false;
   let customFeatures = {four:false,numbers:false,three:false,reveal:false,distort:false,once:false,hideSolved:false,endTags:false};
   let showOnFocus = true, autoFocusInput = false, revealAfterGuess = false, timelineSpeed = "slow";
+  let soundsEnabled = true, soundCorrect = false, soundWrong = false;
   let fullEpisodeListOpened = false, inputWasFocusedOnPointerDown = false;
   try {
     const savedOptions = JSON.parse(localStorage.getItem(optionsKey) || "{}");
@@ -136,6 +140,9 @@
     if (typeof savedOptions.autoFocusInput === "boolean") autoFocusInput = savedOptions.autoFocusInput;
     if (typeof savedOptions.revealAfterGuess === "boolean") revealAfterGuess = savedOptions.revealAfterGuess;
     if (Object.hasOwn(timelineDurations,savedOptions.timelineSpeed)) timelineSpeed = savedOptions.timelineSpeed;
+    if (typeof savedOptions.soundsEnabled === "boolean") soundsEnabled = savedOptions.soundsEnabled;
+    if (typeof savedOptions.soundCorrect === "boolean") soundCorrect = savedOptions.soundCorrect;
+    if (typeof savedOptions.soundWrong === "boolean") soundWrong = savedOptions.soundWrong;
     const savedCustom = JSON.parse(localStorage.getItem(customKey) || "{}");
     if (Number.isInteger(savedCustom.lives) && savedCustom.lives >= 1 && savedCustom.lives <= 10) customLives = savedCustom.lives;
     if (Array.isArray(savedCustom.seasons)) {
@@ -152,6 +159,19 @@
   optionAutoFocus.checked = autoFocusInput;
   optionRevealAfterGuess.checked = revealAfterGuess;
   optionTimelineSpeed.value = timelineSpeed;
+  function updateSoundOptions() {
+    if (optionSounds) optionSounds.checked = soundsEnabled;
+    if (optionSoundCorrect) {
+      optionSoundCorrect.checked = soundCorrect;
+      optionSoundCorrect.disabled = !soundsEnabled;
+    }
+    if (optionSoundWrong) {
+      optionSoundWrong.checked = soundWrong;
+      optionSoundWrong.disabled = !soundsEnabled;
+    }
+    sounds?.configure({enabled:soundsEnabled, correctAnswers:soundCorrect, wrongAnswers:soundWrong});
+  }
+  updateSoundOptions();
   customLivesInput.value = String(customLives);
   customLivesDisplay.textContent = String(customLives);
   customSeasonInputs.forEach(el => { el.checked = customSeasons.includes(Number(el.value)); });
@@ -184,7 +204,7 @@
     customSummary.textContent = total + " episodes · " + customLivesInput.value + " lives · " + selectedFeatures.join(" + ");
   }
   function saveOptions() {
-    try { localStorage.setItem(optionsKey, JSON.stringify({showOnFocus, autoFocusInput, revealAfterGuess, timelineSpeed})); } catch (_) {}
+    try { localStorage.setItem(optionsKey, JSON.stringify({showOnFocus, autoFocusInput, revealAfterGuess, timelineSpeed, soundsEnabled, soundCorrect, soundWrong})); } catch (_) {}
   }
   function saveCustom() {
     try { localStorage.setItem(customKey, JSON.stringify({lives:customLives, seasons:customSeasons, format:customFormat,features:{...customFeatures,noEndTags:customNoEndTags}})); } catch (_) {}
@@ -208,6 +228,15 @@
     saveOptions();
   });
   openOptions.addEventListener("click", () => navigateTo("options"));
+  for (const control of [optionSounds, optionSoundCorrect, optionSoundWrong]) {
+    control?.addEventListener("change", () => {
+      soundsEnabled = optionSounds.checked;
+      soundCorrect = optionSoundCorrect.checked;
+      soundWrong = optionSoundWrong.checked;
+      updateSoundOptions();
+      saveOptions();
+    });
+  }
   optionsBack.addEventListener("click", () => navigateTo("game"));
   customLivesInput.addEventListener("input", () => {
     customLivesDisplay.textContent = customLivesInput.value;
@@ -427,6 +456,7 @@
         return;
       }
       const qualifies=finalScore>=1&&(entries.length<3||finalScore>entries[2].score);
+      sounds?.finish(qualifies, sessionId);
       if(qualifies){
         boardStatus.textContent="You made the website Top 3!";
         boardReopen.hidden=false;
@@ -1536,6 +1566,7 @@
     }
   }
   function resetGame(focusAfterReplay=false) {
+    sounds?.stop();
     focusInputAfterReplay=focusAfterReplay;
     closeMemePicker();cancelStandaloneMemeDrag();
     closeCommunityleResult();
@@ -2462,6 +2493,8 @@
       const result=await requestGame("guess",{guess,autoNext:!isTimeline() && !pauseForOriginalAfterGuess()});
       failedOperation=null;retryGame.hidden=true;
       if(version!==epoch)return;
+      sounds?.answer(result.correct === true, {finalRankedAnswer:result.finished &&
+        !["daily", "communityle", "custom", "one110"].includes(challenge)});
       score=result.score;answered=result.answered;lives=result.lives;
       if(hideSolvedEnabled()&&Array.isArray(result.solvedEpisodes))
         solvedEpisodes=new Set(result.solvedEpisodes);
