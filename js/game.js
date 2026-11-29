@@ -87,6 +87,7 @@
   const optionSounds = $("option-sounds"), optionSoundCorrect = $("option-sound-correct");
   const optionSoundWrong = $("option-sound-wrong");
   const optionSoundVolume = $("option-sound-volume"), soundVolumeValue = $("sound-volume-value");
+  const soundMute = $("sound-mute");
   const sounds = window.COMMUNITY_SOUNDS;
   const timelineDurations = {fast:300,normal:700,slow:1300};
   const answerReveal = $("answer-reveal"), answerRevealTitle = $("answer-reveal-title");
@@ -164,6 +165,12 @@
   optionTimelineSpeed.value = timelineSpeed;
   function updateSoundOptions() {
     if (optionSounds) optionSounds.checked = soundsEnabled;
+    if (soundMute) {
+      const label = soundsEnabled ? "Mute sounds" : "Unmute sounds";
+      soundMute.setAttribute("aria-pressed", String(!soundsEnabled));
+      soundMute.setAttribute("aria-label", label);
+      soundMute.title = label;
+    }
     if (optionSoundCorrect) {
       optionSoundCorrect.checked = soundCorrect;
       optionSoundCorrect.disabled = !soundsEnabled;
@@ -248,6 +255,11 @@
     });
   }
   optionsBack.addEventListener("click", () => navigateTo("game"));
+  soundMute?.addEventListener("click", () => {
+    soundsEnabled = !soundsEnabled;
+    updateSoundOptions();
+    saveOptions();
+  });
   optionSoundVolume?.addEventListener("input", () => {
     soundVolume = Number(optionSoundVolume.value) / 100;
     updateSoundOptions();
