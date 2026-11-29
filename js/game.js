@@ -49,6 +49,7 @@
   const highscoresBack = $("highscores-back"), highscoresRefresh = $("highscores-refresh");
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
+  const multiplayerView=$("multiplayer-view"),multiplayerOpen=$("open-multiplayer");
   const memeFromGame = $("meme-from-game"), memeBack = $("meme-back");
   let highscoresOpenState = false, highscoresFetchVersion = 0;
   const customSetup = $("custom-setup"), customLivesInput = $("custom-lives");
@@ -1278,15 +1279,19 @@
     }
   }
   function navigateTo(view) {
+    if(view==="game"&&!hasBooted)resetGame();
     activeView=view;
     gameView.hidden=view!=="game";
     highscoresView.hidden=view!=="highscores";
     optionsView.hidden=view!=="options";
     memeView.hidden=view!=="meme";
+    if(multiplayerView)multiplayerView.hidden=view!=="multiplayer";
     highscoresOpenState=view==="highscores";
     if(view!=="highscores")highscoresFetchVersion++;
     openMenu(false);
-    setRoute(view==="game"?gameRoute():"/"+view);
+    const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
+    setRoute(view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:""):"/"+view);
+    document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
     if(view==="meme")window.dispatchEvent(new Event("community:meme-open"));
   }
@@ -1294,7 +1299,7 @@
     const raw=typeof window.location?.hash==="string"?window.location.hash.slice(1):"";
     const parts=raw.replace(/^\//,"").split("/");
     const name=parts[0];
-    if(name==="highscores"||name==="options"||name==="meme"){
+    if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"){
       if(name==="meme"&&!hasBooted)resetGame();
       navigateTo(name);
       return;
@@ -1315,6 +1320,8 @@
     resetGame();
     activeView="game";
     gameView.hidden=false;highscoresView.hidden=true;optionsView.hidden=true;memeView.hidden=true;
+    if(multiplayerView)multiplayerView.hidden=true;
+    document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:false,code:""}}));
   }
   if(typeof window.addEventListener==="function")
     window.addEventListener("popstate",restoreRoute);
@@ -1324,6 +1331,8 @@
   highscoresRefresh.addEventListener("click",()=>{if(highscoresOpenState)loadAllHighscores();});
   memeOpen.addEventListener("click",()=>navigateTo("meme"));
   memeBack.addEventListener("click",()=>navigateTo("game"));
+  multiplayerOpen?.addEventListener("click",()=>navigateTo("multiplayer"));
+  $("multiplayer-back")?.addEventListener("click",()=>navigateTo("game"));
   const memePicker=$("meme-frame-picker"),memePickerGrid=$("meme-picker-grid");
   const memePickerClose=$("meme-picker-close");
   function closeMemePicker(){

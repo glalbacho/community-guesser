@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+import {database} from "./helpers/d1-sqlite.js";
+import {multiplayerAction,loadRoom} from "../src/server/multiplayer.js";
+
+const source=readFileSync(new URL("../js/multiplayer.js",import.meta.url),"utf8");
+const episodes=readFileSync(new URL("../js/episodes.js",import.meta.url),"utf8");
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+
+// Execute the production client in independent page contexts against the real
+// multiplayer server and SQLite. DOM nodes model interactions, not layout.
+function client(db,clock,{code="",storage=new Map()}={}){
+  const elements=new Map(),listeners=new Map(),timers=new Map();let timerId=0,copied="";
+  const location=new URL("https://example.test/#/multiplayer"+(code?"/"+code:""));
+  const document={hidden:false,activeElement:null,
+    getElementById:id=>elements.get(id)||null,
+    createElement:()=>node(""),
+    addEventListener(type,fn){listeners.set(type,fn);}
+  };
+  function node(id,hidden=false){
+    const classes=new Set(),events=new Map(),attrs=new Map();let src="";
+    const n={id,hidden,disabled:false,value:"",children:[],textContent:"",events,
+      classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
+      setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)||null,
+      removeAttribute(k){attrs.delete(k);if(k==="src")src="";},
+      appendChild(child){this.children.push(child);},append(...children){this.children.push(...children);},
+      replaceChildren(...children){this.children=children;},
+      addEventListener(type,fn){events.set(type,fn);},
+      focus(){document.activeElement=this;},scrollIntoView(){},closest(){return null;},
+      get src(){return src;},set src(value){src=value;attrs.set("src",value);if(value)queueMicrotask(()=>events.get("load")?.({}));}
+    };
+    return n;
+  }
+  for(const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g))elements.set(match[1],node(match[1],/\bhidden\b/.test(match[0])));
+  elements.get("multiplayer-view").hidden=false;
+  elements.get("mp-create-mode").value="speed";
+  class ClockDate extends Date {static now(){return clock.at;}}
+  const sandbox={document,Date:ClockDate,URL,AbortController,setTimeout,clearTimeout,queueMicrotask,
+    setInterval(fn,ms){const id=++timerId;timers.set(id,{fn,ms});return id;},clearInterval:id=>timers.delete(id),
+    localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
+    navigator:{clipboard:{async writeText(value){copied=value;}}},
+    window:{location,history:{replaceState(_,__,url){location.href=new URL(url,location).href;}},COMMUNITY_SOUNDS:{answer(){}}},
+    fetch:async(_,options)=>multiplayerAction(db,JSON.parse(options.body),clock.at)
+  };
+  const context=vm.createContext(sandbox);
+  vm.runInContext(episodes,context);vm.runInContext(source,context);
+  return {elements,storage,location,timers,document,copied:()=>copied,
+    node:id=>elements.get(id),
+    async event(id,type){elements.get(id).events.get(type)?.({preventDefault(){},key:""});await settle();},
+    async pulse(ms=1000){for(const timer of [...timers.values()])if(timer.ms===ms)timer.fn();await settle();},
+    async answer(value){elements.get("mp-guess").value=value;elements.get("mp-guess").events.get("input")?.();await this.event("mp-guess-form","submit");},
+    async activate(active){listeners.get("community:multiplayer-view")({detail:{active,code}});await settle();}
+  };
+}
+async function pair(mode="speed"){
+  const db=database(),clock={at:Date.now()};
+  const host=client(db,clock);host.node("mp-name").value="Host";host.node("mp-create-mode").value=mode;
+  await host.event("mp-create-form","submit");
+  const code=host.node("mp-code").textContent;
+  assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/);
+  const guest=client(db,clock,{code});guest.node("mp-name").value="Guest";
+  assert.equal(guest.node("mp-join-code").value,code);
+  await guest.event("mp-join-form","submit");await host.pulse();
+  return {db,clock,host,guest,code};
+}
+async function begin(h){
+  assert.equal(h.host.node("mp-start").disabled,false);
+  await h.host.event("mp-start","click");await h.guest.pulse();
+  const s=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  h.clock.at=s.startsAt+1;
+  await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);await settle();
+  return s;
+}
+
+test("Two isolated clients create, join by invitation, share the countdown/frame, and safely race a Speed answer",async()=>{
+  const h=await pair();
+  assert.equal(h.host.node("mp-entrance").hidden,true);assert.equal(h.guest.node("mp-entrance").hidden,true);
+  assert.equal(h.host.node("mp-players").children.length,2);
+  assert.equal(h.guest.node("mp-start").hidden,true);
+  await h.host.event("mp-invite","click");
+  assert.equal(h.host.copied(),"https://example.test/#/multiplayer/"+h.code);
+  assert.ok(!h.host.copied().includes(h.host.storage.get("community-guesser-mp-member-v1:"+h.code)));
+  const s=await begin(h);
+  assert.equal(h.host.node("mp-guess").disabled,false);assert.equal(h.guest.node("mp-guess").disabled,false);
+  assert.equal(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  assert.equal(h.host.document.activeElement,h.host.node("mp-guess"));
+  await Promise.all([h.host.answer(s.sequence[0].episode),h.guest.answer(s.sequence[0].episode)]);
+  const after=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  assert.equal(after.players.reduce((n,p)=>n+p.score,0),1);
+  assert.equal(h.host.node("mp-guess").disabled,true);assert.equal(h.guest.node("mp-guess").disabled,true);
+  h.clock.at+=1700;await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);await settle();
+  assert.equal(h.host.node("mp-guess").disabled,false);assert.equal(h.guest.node("mp-guess").disabled,false);
+  assert.equal(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  const reload=client(h.db,h.clock,{code:h.code,storage:h.host.storage});await settle();
+  assert.equal(reload.node("mp-entrance").hidden,true);assert.equal(reload.node("mp-players").children.length,2);
+  assert.equal(reload.node("mp-image").src,h.host.node("mp-image").src);
+  await h.guest.activate(false);assert.equal(h.guest.timers.size,0);
+});
+
+test("Time Attack clients advance independently, enforce the wrong-answer lock, finish together and return to a lobby",async()=>{
+  const h=await pair("timeAttack"),s=await begin(h);
+  await h.host.answer(s.sequence[0].episode);
+  assert.notEqual(h.host.node("mp-image").src,h.guest.node("mp-image").src);
+  assert.equal(h.host.node("mp-guess").disabled,false);
+  await h.guest.answer(s.sequence[1].episode);
+  assert.equal(h.guest.node("mp-guess").disabled,true);
+  assert.equal(h.guest.node("mp-image").src,h.host.node("mp-image").src);
+  h.clock.at+=3100;await h.guest.pulse(100);
+  assert.equal(h.guest.node("mp-guess").disabled,false);
+  await h.guest.event("mp-skip","click");
+  assert.equal(h.guest.node("mp-guess").disabled,true);
+  h.clock.at=s.endsAt+1;await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);await settle();
+  assert.equal(h.host.node("mp-game").hidden,true);assert.equal(h.guest.node("mp-game").hidden,true);
+  assert.equal(h.host.node("mp-result").textContent,"Host wins!");
+  assert.equal(h.guest.node("mp-result").textContent,"Host wins!");
+  const room=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  const hostId=h.host.node("mp-reset").hidden?h.guest:h.host;
+  await hostId.event("mp-reset","click");await h.host.pulse();await h.guest.pulse();
+  assert.equal(h.host.node("mp-mode-setting").hidden,false);
+  assert.equal(h.host.node("mp-game").hidden,true);
+  assert.equal(room.phase,"finished");
+});

@@ -1,0 +1,207 @@
+import {EPISODES, secureRandomInt, json} from "./engine.js";
+import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
+
+const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const validCode=code=>typeof code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(code);
+const validToken=token=>typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token);
+const modes=new Set(["speed","timeAttack"]),episodes=new Set(EPISODES);
+const EXPIRES=2*60*60*1000,HEARTBEAT=15000,OFFLINE=60000;
+class GameError extends Error {
+  constructor(message,status=400){super(message);this.status=status;}
+}
+function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
+function nickname(value){
+  const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
+  requireThat(/^[\p{L}\p{N} _.-]{1,20}$/u.test(name),"Choose a nickname of 1–20 letters or numbers.");
+  return name;
+}
+export async function setupMultiplayer(db){
+  await db.prepare("CREATE TABLE IF NOT EXISTS cg_mp_rooms (code TEXT PRIMARY KEY,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS cg_mp_rooms_updated ON cg_mp_rooms(updated_at)").run();
+}
+export async function loadRoom(db,code,at=Date.now()){
+  if(!validCode(code))return null;
+  const row=await db.prepare("SELECT code,state,version,updated_at FROM cg_mp_rooms WHERE code=?").bind(code).first();
+  if(!row||at-row.updated_at>EXPIRES)return null;
+  return {...row,state:JSON.parse(row.state)};
+}
+function player(name,at){return {id:crypto.randomUUID(),token:crypto.randomUUID(),name,score:0,index:0,cooldownUntil:0,lastSeen:at,left:false};}
+function online(p,at){return !p.left&&at-p.lastSeen<OFFLINE;}
+function sequence(){
+  const list=EPISODES.slice();
+  for(let i=list.length-1;i>0;i--){const j=secureRandomInt(i+1);[list[i],list[j]]=[list[j],list[i]];}
+  return list.map(episode=>{
+    const frames=COMMUNITY_FRAME_NUMBERS[episode];
+    return {episode,frame:frames[secureRandomInt(frames.length)],token:crypto.randomUUID()};
+  });
+}
+function finish(s,at){
+  s.phase="finished";s.finishedAt=at;
+  const players=s.players.filter(p=>!p.left);
+  const best=Math.max(0,...players.map(p=>p.score));
+  s.winners=players.filter(p=>p.score===best).map(p=>p.id);
+}
+function tick(s,at){
+  let changed=false;
+  const host=s.players.find(p=>p.id===s.host);
+  if(!host||!online(host,at)){
+    const next=s.players.find(p=>online(p,at));
+    if(next&&next.id!==s.host){s.host=next.id;changed=true;}
+  }
+  if(s.phase!=="playing")return changed;
+  if(at>=s.endsAt){finish(s,at);return true;}
+  if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
+    s.last={answer:s.sequence[s.index].episode,winner:null,until:at+1500};
+    s.index++;s.nextAt=at+1500;s.roundEndsAt=s.nextAt+25000;
+    if(s.index>=s.sequence.length)finish(s,at);
+    return true;
+  }
+  return changed;
+}
+function start(s,at){
+  const ready=s.players.filter(p=>online(p,at));
+  requireThat(ready.length>=2,"At least two connected players are needed.");
+  for(const p of s.players){
+    p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
+  }
+  s.phase="playing";s.match=crypto.randomUUID();s.sequence=sequence();
+  s.startsAt=at+3000;s.endsAt=s.startsAt+(s.mode==="timeAttack"?90000:600000);
+  s.index=0;s.nextAt=s.startsAt;s.roundEndsAt=s.startsAt+25000;
+  s.winners=[];s.last=null;
+}
+function current(s,p,at){
+  if(s.phase!=="playing"||at<s.startsAt||at>=s.endsAt)return null;
+  if(s.mode==="speed"&&at<s.nextAt)return null;
+  const index=s.mode==="speed"?s.index:p.index;
+  const frame=s.sequence[index];
+  return frame?{token:frame.token,image:"/api/multiplayer/frame/"+s.code+"/"+frame.token,number:index+1}:null;
+}
+function snapshot(row,p,at,extra={}){
+  const s=row.state;
+  return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
+    host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
+    nextAt:s.nextAt||null,roundEndsAt:s.mode==="speed"?s.roundEndsAt||null:null,
+    players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
+      online:online(p,at),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
+    winners:s.winners||[],last:s.mode==="speed"?s.last||null:null},
+    me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
+    round:current(s,p,at),...extra};
+}
+async function create(db,input,at){
+  const name=nickname(input.name);
+  requireThat(modes.has(input.mode),"Choose Speed or Time Attack.");
+  for(let attempt=0;attempt<8;attempt++){
+    const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
+    const owner=player(name,at);
+    const state={code,mode:input.mode,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
+    const result=await db.prepare("INSERT OR IGNORE INTO cg_mp_rooms (code,state,updated_at) VALUES (?,?,?)")
+      .bind(code,JSON.stringify(state),at).run();
+    if(result.meta?.changes!==1)continue;
+    // Expired anonymous rooms can be discarded in small, bounded batches.
+    if(secureRandomInt(20)===0)await db.prepare("DELETE FROM cg_mp_rooms WHERE code IN (SELECT code FROM cg_mp_rooms WHERE updated_at<? LIMIT 20)").bind(at-EXPIRES).run();
+    return snapshot({state,version:0},owner,at,{credentials:{token:owner.token}});
+  }
+  throw new GameError("Could not create a lobby. Try again.",503);
+}
+async function perform(db,input,at){
+  requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
+  requireThat(["create","join","state","mode","start","guess","skip","reset","leave"].includes(input.action),"Invalid action.");
+  if(input.action==="create")return create(db,input,at);
+  const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
+  requireThat(validCode(code),"Enter the six-character lobby code.");
+  for(let attempt=0;attempt<12;attempt++){
+    const row=await loadRoom(db,code,at);
+    requireThat(row,"This lobby has expired or does not exist.",404);
+    const s=row.state;
+    requireThat(s.phase!=="closed","This lobby is closed.",410);
+    let p=s.players.find(p=>!p.left&&validToken(input.token)&&p.token===input.token);
+    let changed=false,extra={};
+    if(input.action==="join"&&!p){
+      const name=nickname(input.name);
+      requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
+      // Long-disconnected seats do not permanently fill a waiting lobby.
+      s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
+      requireThat(s.players.length<8,"This lobby is full.",409);
+      requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
+      p=player(name,at);s.players.push(p);changed=true;extra.credentials={token:p.token};
+    }
+    requireThat(p,"Your lobby session is unavailable. Join again.",403);
+    if(at-p.lastSeen>=HEARTBEAT){p.lastSeen=at;changed=true;}
+    changed=tick(s,at)||changed;
+    const hostOnly=()=>requireThat(s.host===p.id,"Only the host can do that.",403);
+    switch(input.action){
+      case "mode":
+        hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
+        requireThat(modes.has(input.mode),"Choose Speed or Time Attack.");
+        s.mode=input.mode;changed=true;break;
+      case "start":
+        hostOnly();requireThat(s.phase==="waiting","The game has already started.",409);
+        start(s,at);changed=true;break;
+      case "reset":
+        hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
+        s.players=s.players.filter(p=>!p.left);
+        for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
+        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;
+        s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
+      case "guess":case "skip":{
+        requireThat(s.phase==="playing","The game is not running.",409);
+        requireThat(at>=s.startsAt,"The countdown is still running.",409);
+        const round=current(s,p,at);
+        // A duplicate/late answer can never count against the next screenshot.
+        if(!round||input.match!==s.match||input.round!==round.token){extra.notice="That round has already ended.";break;}
+        requireThat(at>=p.cooldownUntil,"Wait for the answer lock to end.",429);
+        const skip=input.action==="skip";
+        requireThat(!skip||s.mode==="timeAttack","Skipping is only available in Time Attack.");
+        requireThat(skip||episodes.has(input.guess),"Choose an episode from the list.");
+        const index=s.mode==="speed"?s.index:p.index;
+        const answer=s.sequence[index].episode;
+        const correct=!skip&&input.guess===answer;
+        extra.outcome={correct,skipped:skip};
+        if(correct)p.score++;
+        else p.cooldownUntil=at+3000;
+        if(s.mode==="speed"&&correct){
+          s.last={answer,winner:p.id,until:at+1500};
+          s.index++;s.nextAt=at+1500;s.roundEndsAt=s.nextAt+25000;
+          if(p.score>=10||s.index>=s.sequence.length)finish(s,at);
+        }else if(s.mode==="timeAttack"){
+          extra.outcome.answer=answer;
+          p.index++;
+          if(s.players.filter(p=>!p.left).every(p=>p.index>=s.sequence.length))finish(s,at);
+        }
+        changed=true;break;
+      }
+      case "leave":{
+        p.left=true;changed=true;
+        const remaining=s.players.filter(p=>!p.left);
+        if(!remaining.length)s.phase="closed";
+        else{
+          if(p.id===s.host)s.host=(remaining.find(p=>online(p,at))||remaining[0]).id;
+          if(s.phase==="playing"&&remaining.length===1)finish(s,at);
+        }
+        break;
+      }
+    }
+    if(!changed)return snapshot(row,p,at,extra);
+    const saved=await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
+      .bind(JSON.stringify(s),at,code,row.version).run();
+    if(saved.meta?.changes!==1)continue;
+    row.version++;
+    return snapshot(row,p,at,extra);
+  }
+  throw new GameError("The lobby is busy. Please try again.",409);
+}
+export async function multiplayerAction(db,input,at=Date.now()){
+  try{
+    await setupMultiplayer(db);
+    return json(await perform(db,input,at));
+  }catch(error){
+    if(error instanceof GameError)return json({error:error.message},error.status);
+    throw error;
+  }
+}
+export function allowedFrame(state,token,at=Date.now()){
+  if(!validToken(token)||!state.startsAt||at<state.startsAt)return null;
+  const index=state.mode==="speed"?state.index-(at<state.nextAt?1:0)
+    :Math.max(0,...state.players.map(p=>p.index));
+  return state.sequence.slice(0,index+1).find(frame=>frame.token===token)||null;
+}

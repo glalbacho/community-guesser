@@ -1,0 +1,211 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {database} from "./helpers/d1-sqlite.js";
+import {multiplayerAction,loadRoom,allowedFrame} from "../src/server/multiplayer.js";
+import {onRequest as multiplayerApi} from "../functions/api/multiplayer.js";
+import {onRequestGet as multiplayerFrame} from "../functions/api/multiplayer/frame/[room]/[token].js";
+
+const BASE=Date.now();
+async function call(db,input,at=BASE){
+  const response=await multiplayerAction(db,input,at);
+  return {status:response.status,...await response.json()};
+}
+async function lobby(mode="speed"){
+  const db=database();
+  const a=await call(db,{action:"create",name:"Host",mode});
+  assert.equal(a.status,200);
+  const b=await call(db,{action:"join",code:a.room.code,name:"Guest"});
+  assert.equal(b.status,200);
+  const host={code:a.room.code,token:a.credentials.token},guest={code:a.room.code,token:b.credentials.token};
+  return {db,host,guest,created:a,joined:b};
+}
+const hidden=async(db,code,at=BASE)=>(await loadRoom(db,code,at)).state;
+async function playing(mode="speed"){
+  const h=await lobby(mode);
+  const started=await call(h.db,{...h.host,action:"start"});
+  assert.equal(started.status,200);
+  return {...h,started,at:started.room.startsAt};
+}
+
+test("Lobby creation/joining authenticates private seats and never publishes their credentials",async()=>{
+  const {db,host,guest,created}=await lobby();
+  assert.match(host.code,/^[A-HJ-NP-Z2-9]{6}$/);
+  assert.notEqual(host.token,guest.token);
+  const state=await call(db,{...host,action:"state"});
+  assert.equal(state.room.players.length,2);
+  const serialized=JSON.stringify(state);
+  for(const secret of [host.token,guest.token])assert.ok(!serialized.includes(secret));
+  assert.equal(state.round,null);
+  assert.ok(!serialized.includes('"sequence"'));
+  assert.equal((await call(db,{code:host.code,token:crypto.randomUUID(),action:"state"})).status,403);
+  assert.equal((await call(db,{...guest,action:"start"})).status,403);
+  assert.equal((await call(db,{...guest,action:"mode",mode:"timeAttack"})).status,403);
+  assert.equal((await call(db,{...guest,action:"reset"})).status,403);
+  assert.equal((await call(db,{action:"join",code:host.code,name:"host"})).status,409);
+  assert.equal((await call(db,{action:"join",code:host.code,name:"<script>"})).status,400);
+  assert.equal((await call(db,{action:"create",mode:"fake",name:"Player"})).status,400);
+  assert.equal((await call(db,{action:"create",mode:"speed",name:"x".repeat(21)})).status,400);
+  assert.equal(created.room.phase,"waiting");
+});
+
+test("Concurrent joins retain all eight seats and reject a ninth without lost players",async()=>{
+  const db=database(),owner=await call(db,{action:"create",name:"Host",mode:"speed"});
+  const code=owner.room.code;
+  const joined=await Promise.all(Array.from({length:7},(_,i)=>call(db,{action:"join",code,name:"Player "+i})));
+  assert.ok(joined.every(x=>x.status===200));
+  const state=await hidden(db,code);
+  assert.equal(state.players.length,8);assert.equal(new Set(state.players.map(p=>p.id)).size,8);
+  assert.equal((await call(db,{action:"join",code,name:"Ninth"})).status,409);
+});
+
+test("Only a host with at least two connected players can start; countdown hides every frame",async()=>{
+  const db=database(),a=await call(db,{action:"create",name:"Host",mode:"speed"});
+  const auth={code:a.room.code,token:a.credentials.token};
+  assert.equal((await call(db,{...auth,action:"start"})).status,400);
+  await call(db,{action:"join",code:auth.code,name:"Guest"});
+  const started=await call(db,{...auth,action:"start"});
+  assert.equal(started.round,null);
+  const s=await hidden(db,auth.code),frame=s.sequence[0];
+  assert.equal(allowedFrame(s,frame.token,BASE),null);
+  assert.equal((await call(db,{...auth,action:"guess",match:s.match,round:frame.token,guess:frame.episode},BASE+1000)).status,409);
+  assert.equal((await call(db,{action:"join",code:auth.code,name:"Late"})).status,409);
+});
+
+test("Speed shows the same protected frame; simultaneous correct answers award one point only",async()=>{
+  const {db,host,guest,at}=await playing();
+  const a=await call(db,{...host,action:"state"},at),b=await call(db,{...guest,action:"state"},at);
+  assert.equal(a.round.token,b.round.token);assert.equal(a.round.image,b.round.image);
+  assert.doesNotMatch(a.round.image,/S\d\dE\d\d/);
+  const s=await hidden(db,host.code,at),first=s.sequence[0];
+  assert.ok(!JSON.stringify(a).includes(first.episode));
+  const results=await Promise.all([host,guest].map(auth=>call(db,{...auth,action:"guess",match:s.match,round:first.token,guess:first.episode},at+100)));
+  assert.equal(results.filter(x=>x.outcome?.correct).length,1);
+  const after=await hidden(db,host.code,at+100);
+  assert.equal(after.players.reduce((n,p)=>n+p.score,0),1);assert.equal(after.index,1);
+  assert.equal((await call(db,{...host,action:"state"},at+200)).round,null);
+  assert.equal(allowedFrame(after,after.sequence[1].token,at+200),null);
+  const next=await call(db,{...guest,action:"state"},at+1700);
+  assert.equal(next.round.token,after.sequence[1].token);
+  assert.equal(allowedFrame(after,after.sequence[2].token,at+1700),null);
+});
+
+test("Speed wrong answers apply a server lock without revealing the answer; first to 10 wins",async()=>{
+  const {db,host,guest,at}=await playing();
+  let s=await hidden(db,host.code,at),first=s.sequence[0];
+  const wrong=s.sequence[1].episode;
+  const result=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:wrong},at);
+  assert.equal(result.outcome.correct,false);assert.equal(result.outcome.answer,undefined);
+  assert.equal(result.me.cooldownUntil,at+3000);
+  assert.equal((await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:first.episode},at+100)).status,429);
+  let t=at+3100;
+  for(let i=0;i<10;i++){
+    s=await hidden(db,host.code,t);
+    const frame=s.sequence[s.index];
+    const response=await call(db,{...guest,action:"guess",match:s.match,round:frame.token,guess:frame.episode},t);
+    assert.equal(response.status,200);assert.equal(response.outcome.correct,true);
+    if(i<9)assert.equal(response.room.phase,"playing");
+    else{assert.equal(response.room.phase,"finished");assert.deepEqual(response.room.winners,[response.me.id]);}
+    t+=1600;
+  }
+  const before=await hidden(db,host.code,t);
+  assert.equal((await call(db,{...host,action:"guess",match:before.match,round:before.sequence[before.index].token,guess:wrong},t)).status,409);
+});
+
+test("An unsolved Speed round times out, reveals only that answer, and continues",async()=>{
+  const {db,host,at}=await playing();
+  const before=await hidden(db,host.code,at);
+  const timed=await call(db,{...host,action:"state"},at+25000);
+  assert.equal(timed.room.last.answer,before.sequence[0].episode);assert.equal(timed.round,null);
+  const next=await call(db,{...host,action:"state"},at+26600);
+  assert.equal(next.round.number,2);assert.equal(next.room.players[0].score,0);
+});
+
+test("Time Attack has a shared sequence but independent progress; stale guesses cannot score twice",async()=>{
+  const {db,host,guest,at}=await playing("timeAttack");
+  const s=await hidden(db,host.code,at),first=s.sequence[0];
+  const one=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:first.episode},at+100);
+  assert.equal(one.outcome.correct,true);assert.equal(one.round.number,2);
+  const other=await call(db,{...guest,action:"state"},at+200);
+  assert.equal(other.round.token,first.token);assert.equal(other.round.number,1);
+  const repeat=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:first.episode},at+300);
+  assert.equal(repeat.notice,"That round has already ended.");
+  assert.equal(repeat.room.players.find(p=>p.id===one.me.id).score,1);
+  const skip=await call(db,{...guest,action:"skip",match:s.match,round:first.token},at+400);
+  assert.equal(skip.outcome.skipped,true);assert.equal(skip.outcome.answer,first.episode);
+  assert.equal(skip.round.token,one.round.token);assert.equal(skip.me.cooldownUntil,at+3400);
+  const wrong=await call(db,{...host,action:"guess",match:s.match,round:s.sequence[1].token,guess:first.episode},at+500);
+  assert.equal(wrong.outcome.correct,false);assert.equal(wrong.round.number,3);
+  assert.equal(wrong.room.players.find(p=>p.id===one.me.id).score,1);
+});
+
+test("Time Attack ends at the server deadline, freezes points, and supports a host-controlled rematch",async()=>{
+  const {db,host,guest,at}=await playing("timeAttack");
+  const s=await hidden(db,host.code,at),frame=s.sequence[0];
+  await call(db,{...host,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+89999);
+  const late=await call(db,{...guest,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+90000);
+  assert.equal(late.status,409);
+  const final=await call(db,{...guest,action:"state"},at+90001);
+  assert.equal(final.room.phase,"finished");assert.equal(final.round,null);
+  assert.equal(final.room.players.find(p=>p.id===final.me.id).score,0);
+  // Keep the host connected before requesting the rematch.
+  await call(db,{...host,action:"state"},at+90002);
+  const room=await hidden(db,host.code,at+90002);
+  const hostAuth=room.host===s.players[0].id?host:guest;
+  const restored=await call(db,{...hostAuth,action:"reset"},at+90003);
+  assert.equal(restored.room.phase,"waiting");assert.ok(restored.room.players.every(p=>p.score===0));
+  const newGame=await call(db,{...hostAuth,action:"start"},at+90004);
+  assert.equal(newGame.status,200);assert.notEqual(newGame.room.match,s.match);
+  const replay=await call(db,{...host,action:"guess",match:s.match,round:frame.token,guess:frame.episode},newGame.room.startsAt);
+  assert.equal(replay.outcome,undefined);assert.ok(replay.room.players.every(p=>p.score===0));
+});
+
+test("Refresh resumes the same player; host departure transfers ownership and does not duplicate seats",async()=>{
+  const {db,host,guest}=await lobby();
+  const resume=await call(db,{...guest,action:"join",name:"Guest"});
+  assert.equal(resume.room.players.length,2);
+  await call(db,{...host,action:"leave"});
+  const state=await call(db,{...guest,action:"state"});
+  assert.equal(state.room.host,state.me.id);
+  assert.equal((await call(db,{...host,action:"state"})).status,403);
+  assert.equal((await call(db,{...guest,action:"mode",mode:"timeAttack"})).room.mode,"timeAttack");
+  await call(db,{...guest,action:"leave"});
+  assert.equal((await call(db,{action:"join",code:host.code,name:"Late"})).status,410);
+});
+
+test("An abandoned host is replaced, disconnected seats expire, and old lobbies stop accepting requests",async()=>{
+  const {db,host,guest}=await lobby();
+  const state=await call(db,{...guest,action:"state"},BASE+61000);
+  assert.equal(state.room.host,state.me.id);
+  const fresh=await call(db,{action:"join",code:host.code,name:"New"},BASE+121000);
+  assert.equal(fresh.status,200);assert.equal(fresh.room.players.length,2);
+  assert.equal((await call(db,{...guest,action:"state"},BASE+3*60*60*1000)).status,404);
+});
+
+test("Multiplayer API rejects missing infrastructure, malformed requests, and unsupported methods",async()=>{
+  const db=database();
+  const send=(body,method="POST",env={DB:db})=>multiplayerApi({env,request:new Request("https://example.test/api/multiplayer",{
+    method,headers:{"content-type":"application/json"},...(method==="POST"?{body}: {})})});
+  assert.equal((await send("{}","POST",{})).status,503);
+  assert.equal((await send("","GET")).status,405);
+  assert.equal((await send("{" )).status,400);
+  assert.equal((await send("null")).status,400);
+  const created=await send(JSON.stringify({action:"create",name:"Host",mode:"speed"}));
+  assert.equal(created.status,200);
+});
+
+test("Frame endpoint serves only currently exposed opaque tokens through the existing secure image pipeline",async()=>{
+  const {db,host,at}=await playing();
+  const s=await hidden(db,host.code,at),frame=s.sequence[0],future=s.sequence[1];
+  // Frame route uses the actual clock; move the saved countdown into the past.
+  s.startsAt=Date.now()-1000;s.nextAt=s.startsAt;s.roundEndsAt=Date.now()+25000;
+  await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
+    .bind(JSON.stringify(s),Date.now(),host.code,(await loadRoom(db,host.code,at)).version).run();
+  const env={DB:db,FRAME_SOURCE:"r2",FRAME_SECURITY_REQUIRED:"true",
+    FRAME_BUCKET:{async get(key){assert.match(key,new RegExp(frame.episode));return {body:new Uint8Array([1,2,3])};}},
+    FRAME_ENCODER:{async fetch(){return new Response(new Uint8Array([4,5,6]),{headers:{"content-type":"image/webp"}});}}};
+  const request=new Request("https://example.test/api/multiplayer/frame/"+host.code+"/"+frame.token);
+  const valid=await multiplayerFrame({params:{room:host.code,token:frame.token},env,request});
+  assert.equal(valid.status,200);assert.equal(valid.headers.get("content-type"),"image/webp");
+  assert.equal((await multiplayerFrame({params:{room:host.code,token:future.token},env,request})).status,404);
+  assert.equal((await multiplayerFrame({params:{room:host.code,token:"bad"},env,request})).status,404);
+});

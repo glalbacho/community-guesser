@@ -1,0 +1,261 @@
+(() => {
+  "use strict";
+  const $=id=>document.getElementById(id);
+  const view=$("multiplayer-view");
+  if(!view)return;
+  const episodes=window.COMMUNITY_EPISODES||[],byId=Object.fromEntries(episodes.map(ep=>[ep.id,ep]));
+  const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
+  const name=$("mp-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
+  const status=$("mp-status"),members=$("mp-players"),clock=$("mp-clock");
+  const start=$("mp-start"),reset=$("mp-reset"),leave=$("mp-leave");
+  const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
+  const suggestions=$("mp-suggestions"),image=$("mp-image"),imageStatus=$("mp-image-status");
+  const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
+  const title=mode=>mode==="speed"?"Speed":"Time Attack";
+  let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
+  let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
+  let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
+  const credentialKey=room=>"community-guesser-mp-member-v1:"+room;
+  const label=id=>byId[id]?id+" "+byId[id].title:id;
+  const now=()=>Date.now()+offset;
+  const routeCode=()=>window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase()||"";
+  function setRoute(room){
+    const url=window.location.pathname+window.location.search+"#/multiplayer"+(room?"/"+room:"");
+    window.history.replaceState(null,"",url);
+  }
+  function remember(){
+    try{localStorage.setItem(credentialKey(code),token);localStorage.setItem("community-guesser-mp-name",name.value.trim());}catch(_){}
+  }
+  function report(message,error=false){status.textContent=message;status.classList.toggle("mp-error",error);}
+  function feedback(message,error=false){
+    answerMessage=message;
+    answerStatus.textContent=message;answerStatus.classList.toggle("mp-error",error);
+    messageUntil=now()+3000;
+  }
+  function clearSuggestions(){suggestions.replaceChildren();suggestions.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");highlighted=-1;}
+  function matches(query){
+    const q=query.trim().toLowerCase();
+    if(!q)return [];
+    const numeric=q.match(/^s?0*(\d+)\s*(?:e|x|\s)\s*0*(\d+)$/);
+    if(numeric)return episodes.filter(ep=>Number(ep.id.slice(1,3))===Number(numeric[1])&&Number(ep.id.slice(4))===Number(numeric[2]));
+    const season=q.match(/^s?0*(\d+)(?:e|x)?$/);
+    if(season)return episodes.filter(ep=>Number(ep.id.slice(1,3))===Number(season[1]));
+    const normalized=q.replace(/[^a-z0-9]+/g," ").trim();
+    return episodes.filter(ep=>(ep.id+" "+ep.title).toLowerCase().replace(/[^a-z0-9]+/g," ").includes(normalized));
+  }
+  function choose(ep){selected=ep;input.value=label(ep.id);clearSuggestions();input.focus();}
+  function showSuggestions(){
+    selected=null;visible=matches(input.value);clearSuggestions();
+    if(!visible.length)return;
+    visible.forEach((ep,i)=>{
+      const item=document.createElement("button");item.type="button";item.role="option";
+      item.id="mp-option-"+i;item.textContent=label(ep.id);item.tabIndex=-1;
+      item.addEventListener("pointerdown",event=>event.preventDefault());
+      item.addEventListener("click",()=>choose(ep));suggestions.appendChild(item);
+    });
+    suggestions.hidden=false;input.setAttribute("aria-expanded","true");
+  }
+  function highlight(index){
+    if(!visible.length)return;
+    highlighted=(index+visible.length)%visible.length;
+    Array.from(suggestions.children).forEach((item,i)=>{
+      item.classList.toggle("active",i===highlighted);item.setAttribute("aria-selected",String(i===highlighted));
+    });
+    const item=suggestions.children[highlighted];input.setAttribute("aria-activedescendant",item.id);item.scrollIntoView({block:"nearest"});
+  }
+  async function request(action,details={}){
+    const sent=Date.now(),controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),12000);
+    try{
+      const response=await fetch("/api/multiplayer",{method:"POST",cache:"no-store",
+        headers:{"content-type":"application/json"},body:JSON.stringify({action,code,token,...details}),signal:controller.signal});
+      let data;
+      try{data=await response.json();}catch(_){throw new Error("Multiplayer could not connect. Please retry.");}
+      if(!response.ok){const error=new Error(data.error||"Could not connect.");error.status=response.status;throw error;}
+      return {data,offset:data.serverTime-(sent+Date.now())/2};
+    }finally{clearTimeout(timeout);}
+  }
+  function apply(response){
+    const data=response.data;
+    if(state&&data.room.code===state.room.code&&data.version<state.version)return;
+    offset=response.offset;
+    const previousMatch=state?.room.match;
+    state=data;
+    if(previousMatch!==data.room.match){answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;}
+    if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
+    render();
+    if(data.outcome){
+      const {correct,answer,skipped}=data.outcome;
+      feedback(correct?"Correct!":(skipped?"Skipped. ":"Wrong. ")+(answer?label(answer):""),!correct);
+      if(!correct){selected=null;input.value="";}
+      window.COMMUNITY_SOUNDS?.answer(correct);
+    }else if(data.notice)feedback(data.notice);
+  }
+  function render(){
+    const s=state?.room;
+    entrance.hidden=!!s;roomPanel.hidden=!s;
+    if(!s){gamePanel.hidden=true;return;}
+    const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
+    $("mp-code").textContent=s.code;
+    $("mp-room-title").textContent=title(s.mode);
+    mode.value=s.mode;mode.disabled=!host||!waiting||busy;
+    $("mp-mode-setting").hidden=!waiting;
+    rules.textContent=s.mode==="speed"?"First to 10 points · first correct answer wins the round · wrong answer locks you for 3 seconds."
+      :"90 seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
+    members.replaceChildren();
+    s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
+      const row=document.createElement("li");
+      row.className="mp-player"+(p.id===state.me.id?" mp-self":"");
+      const identity=document.createElement("span");identity.className="mp-player-name";
+      identity.textContent=p.name+(p.id===state.me.id?" (you)":"");
+      const detail=document.createElement("small");
+      detail.textContent=p.left?"Left":!p.online?"Disconnected":p.id===s.host?"Host":p.done?"Finished":"";
+      const score=document.createElement("strong");score.textContent=String(p.score);
+      row.append(identity,detail,score);members.appendChild(row);
+    });
+    start.hidden=!waiting||!host;
+    start.disabled=busy||s.players.filter(p=>p.online&&!p.left).length<2;
+    reset.hidden=!finished||!host;reset.disabled=busy;
+    leave.disabled=busy;
+    gamePanel.hidden=waiting||finished||s.phase==="closed";
+    result.hidden=!finished;
+    if(finished){
+      const winners=s.winners.map(id=>s.players.find(p=>p.id===id)?.name).filter(Boolean);
+      result.textContent=winners.length===1?winners[0]+" wins!":"Draw"+(winners.length?": "+winners.join(", "):"");
+      report(host?"Play again from the lobby.":"Waiting for the host to return to the lobby.");
+    }else if(waiting)report(host?(start.disabled?"Waiting for another player…":"Ready when you are."):"Waiting for the host to start…");
+    else report("");
+    if(s.last&&s.last.until>now()){
+      const reveal=s.match+":"+s.last.until;
+      if(reveal!==lastReveal){
+        lastReveal=reveal;
+        const winner=s.players.find(p=>p.id===s.last.winner);
+        feedback((winner?winner.name+" scored! ":"Time's up. ")+label(s.last.answer));
+      }
+    }
+    if(state.round?.token!==lastRound){
+      lastRound=state.round?.token||"";
+      selected=null;input.value="";clearSuggestions();
+      imageReady=false;imageFailed=false;
+      if(state.round){
+        image.hidden=false;imageStatus.hidden=false;imageStatus.textContent="Loading screenshot…";
+        image.src=state.round.image;
+      }else{image.removeAttribute("src");image.hidden=true;imageStatus.hidden=false;}
+    }
+    skip.hidden=s.mode!=="timeAttack";
+    updateClock();
+  }
+  function updateClock(){
+    if(!active||!state)return;
+    const s=state.room,t=now(),playing=s.phase==="playing";
+    const countdown=playing&&t<s.startsAt;
+    const lock=state.me.cooldownUntil>t;
+    const ready=playing&&!countdown&&t<s.endsAt&&!!state.round&&!lock&&imageReady;
+    const wasDisabled=input.disabled;
+    input.disabled=busy||!ready;submit.disabled=busy||!ready;skip.disabled=busy||!ready;
+    if(wasDisabled&&!input.disabled)input.focus();
+    if(countdown){clock.textContent="Starting in "+Math.ceil((s.startsAt-t)/1000);imageStatus.textContent=clock.textContent;}
+    else if(playing){
+      const deadline=s.mode==="timeAttack"?s.endsAt:state.round?s.roundEndsAt:s.nextAt;
+      clock.textContent=s.mode==="timeAttack"?Math.max(0,Math.ceil((deadline-t)/1000))+"s"
+        :state.round?"Round "+state.round.number+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
+      if(!state.round)imageStatus.textContent=state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
+      else if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
+      else if(imageFailed)imageStatus.textContent="Screenshot failed to load. Click to retry.";
+      if((t>=s.endsAt||(!state.round&&!state.me.done&&t>=s.nextAt)||
+          (s.mode==="speed"&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
+    }else clock.textContent=s.phase==="waiting"?"2–8 players":"Game over";
+    if(!lock&&messageUntil&&t>messageUntil){answerStatus.textContent="";answerMessage="";messageUntil=0;}
+  }
+  async function poll(){
+    if(!active||!code||!token||busy||pollBusy)return;
+    const generation=version,currentCode=code;
+    pollBusy=true;lastPoll=Date.now();
+    try{
+      const response=await request("state");
+      if(generation===version&&code===currentCode)apply(response);
+    }catch(error){
+      if(generation===version){
+        if([403,404,410].includes(error.status))clearRoom();
+        report(error.message,true);
+      }
+    }finally{pollBusy=false;}
+  }
+  async function mutate(action,details={}){
+    if(busy)return;
+    ++version;busy=true;updateClock();start.disabled=true;reset.disabled=true;
+    $("mp-create").disabled=true;$("mp-join").disabled=true;
+    try{apply(await request(action,details));}
+    catch(error){report(error.name==="AbortError"?"Connection timed out. Reconnecting…":error.message,true);}
+    finally{
+      busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;
+      if(state){render();if(active&&!input.disabled)input.focus();}
+    }
+  }
+  function clearRoom(){
+    ++version;state=null;code="";token="";lastRound="";lastReveal="";
+    image.removeAttribute("src");imageReady=false;setRoute("");render();
+  }
+  function activate(show,invitation=""){
+    active=show;clearInterval(timer);clearInterval(clockTimer);
+    if(!show){++version;return;}
+    if(invitation&&invitation!==code){
+      ++version;state=null;code=invitation;token="";joinCode.value=code;
+      try{token=localStorage.getItem(credentialKey(code))||"";}catch(_){}
+      lastRound="";render();
+    }
+    if(!code&&routeCode())return activate(true,routeCode());
+    if(code&&token)poll();
+    else if(code)report("Choose a nickname to join lobby "+code+".");
+    timer=setInterval(poll,1000);clockTimer=setInterval(updateClock,100);
+    render();
+  }
+  $("mp-create-form").addEventListener("submit",event=>{
+    event.preventDefault();if(busy)return;
+    mutate("create",{name:name.value,mode:$("mp-create-mode").value});
+  });
+  $("mp-join-form").addEventListener("submit",event=>{
+    event.preventDefault();if(busy)return;
+    const target=joinCode.value.trim().toUpperCase();
+    let saved="";try{saved=localStorage.getItem(credentialKey(target))||"";}catch(_){}
+    mutate("join",{name:name.value,code:target,token:saved});
+  });
+  mode.addEventListener("change",()=>mutate("mode",{mode:mode.value}));
+  start.addEventListener("click",()=>mutate("start"));
+  reset.addEventListener("click",()=>mutate("reset"));
+  leave.addEventListener("click",async()=>{
+    if(busy)return;
+    busy=true;try{await request("leave");clearRoom();report("You left the lobby.");}
+    catch(error){report(error.message,true);}finally{busy=false;render();}
+  });
+  $("mp-invite").addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(window.location.origin+window.location.pathname+"#/multiplayer/"+code);report("Invite link copied.");}
+    catch(_){report("Share this lobby code: "+code);}
+  });
+  $("mp-guess-form").addEventListener("submit",event=>{
+    event.preventDefault();if(input.disabled||!state?.round)return;
+    const found=selected||((visible=matches(input.value)).length===1?visible[0]:null);
+    if(!found){feedback("Choose an episode from the list.",true);showSuggestions();return;}
+    clearSuggestions();
+    mutate("guess",{guess:found.id,match:state.room.match,round:state.round.token});
+  });
+  skip.addEventListener("click",()=>{
+    if(skip.disabled||!state?.round)return;
+    mutate("skip",{match:state.room.match,round:state.round.token});
+  });
+  input.addEventListener("input",showSuggestions);
+  input.addEventListener("keydown",event=>{
+    if(event.key==="Escape"){clearSuggestions();return;}
+    if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+      event.preventDefault();if(suggestions.hidden)showSuggestions();highlight(highlighted+(event.key==="ArrowDown"?1:-1));
+    }else if(event.key==="Enter"&&!suggestions.hidden&&highlighted>=0){event.preventDefault();choose(visible[highlighted]);}
+  });
+  document.addEventListener("pointerdown",event=>{if(!event.target.closest(".mp-search"))clearSuggestions();});
+  image.addEventListener("load",()=>{imageReady=true;imageFailed=false;imageStatus.hidden=true;updateClock();});
+  image.addEventListener("error",()=>{if(!image.getAttribute("src"))return;imageReady=false;imageFailed=true;imageStatus.hidden=false;imageStatus.textContent="Screenshot failed to load. Click to retry.";});
+  imageStatus.addEventListener("click",()=>{if(imageFailed&&state?.round)image.src=state.round.image+"?retry="+Date.now();});
+  document.addEventListener("community:multiplayer-view",event=>activate(event.detail.active,event.detail.code));
+  document.addEventListener("visibilitychange",()=>{if(active&&!document.hidden)poll();});
+  try{name.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
+  activate(!view.hidden,routeCode());
+})();
