@@ -1,87 +1,153 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "./helpers/d1-sqlite.js";
-import {multiplayerAction,loadRoom,allowedFrame} from "../src/server/multiplayer.js";
-const at=Date.now();
-async function call(db,input,t=at){const r=await multiplayerAction(db,input,t);return {status:r.status,...await r.json()};}
-async function game(settings={},count=2){
-  const db=database(),created=await call(db,{action:"create",mode:"memeBattle",name:"Host",settings});
-  assert.equal(created.status,200);
-  const host={code:created.room.code,token:created.credentials.token},people=[host];
-  for(let i=1;i<count;i++){const joined=await call(db,{action:"join",code:host.code,name:"Guest "+i});people.push({code:host.code,token:joined.credentials.token});}
-  const started=await call(db,{...host,action:"start"});
-  return {db,host,people,state:started,t:started.meme.startsAt};
+import {multiplayerAction, loadRoom, allowedFrame} from "../src/server/multiplayer.js";
+
+const at = Date.now();
+async function call(db, input, time = at) {
+  const response = await multiplayerAction(db, input, time);
+  return {status: response.status, ...await response.json()};
 }
-const action=(g,p,action,extra={},t=g.t)=>call(g.db,{...p,action,match:g.state.room.match,round:g.state.meme.id,...extra},t);
-const caption=(text,count=1)=>({style:"impact",captions:Array.from({length:count},()=>({top:text,bottom:""}))});
-async function submitAll(g){for(let i=0;i<g.people.length;i++)g.state=await action(g,g.people[i],"meme-submit",caption("Caption "+i,g.state.room.settings.memeFrames));}
-
-test("Meme settings, opaque single/comic frames and draft privacy",async()=>{
-  const g=await game({memeFrames:4});
-  assert.equal(g.state.room.settings.memeRounds,3);assert.equal(g.state.room.settings.captionTime,90);
-  assert.equal(g.state.meme.frames.length,4);assert.equal(g.state.pendingRound,null);assert.deepEqual(g.state.prefetch,[]);
-  const hidden=(await loadRoom(g.db,g.host.code,g.t)).state;
-  for(const frame of hidden.sequence){assert.equal(allowedFrame(hidden,frame.token,g.t).episode,frame.episode);assert.ok(!JSON.stringify(g.state).includes(frame.episode));}
-  assert.equal(allowedFrame(hidden,crypto.randomUUID(),g.t),null);
-  const saved=await action(g,g.host,"meme-draft",caption("Secret caption",4));assert.equal(saved.status,200);
-  const guest=await action(g,g.people[1],"state");assert.deepEqual(guest.meme.entries,[]);assert.ok(!JSON.stringify(guest).includes("Secret caption"));
-  const own=await action(g,g.host,"state");assert.equal(own.meme.own.captions[0].top,"Secret caption");
-  for(const settings of [{memeRounds:0},{memeRounds:11},{captionTime:29},{captionTime:301},{memeFrames:2}])assert.equal((await call(g.db,{action:"create",name:"Invalid",mode:"memeBattle",settings})).status,400);
-});
-
-test("All submissions start anonymous voting, reject self votes, freeze submitted ballots and score once under concurrency",async()=>{
-  const g=await game({memeRounds:1},3);await submitAll(g);assert.equal(g.state.meme.phase,"vote");
-  assert.ok(g.state.meme.entries.every(e=>!('author'in e)&&!('points'in e)));
-  for(const person of g.people){
-    const state=await action(g,person,"state"),own=state.meme.entries.find(e=>e.mine);
-    assert.equal((await action(g,person,"meme-vote",{meme:own.id,value:1})).status,403);
-    for(const entry of state.meme.entries.filter(e=>!e.mine))assert.equal((await action(g,person,"meme-vote",{meme:entry.id,value:1})).status,200);
+async function game(settings = {}, count = 2) {
+  const db = database(), created = await call(db, {action: "create", mode: "memeBattle", name: "Host", settings});
+  const host = {code: created.room.code, token: created.credentials.token};
+  const people = [host];
+  for (let i = 1; i < count; i++) {
+    const joined = await call(db, {action: "join", code: host.code, name: "Guest " + i});
+    people.push({code: host.code, token: joined.credentials.token});
   }
-  const done=await Promise.all(g.people.map(person=>action(g,person,"meme-vote-done")));
-  assert.ok(done.every(x=>x.status===200));
-  const review=await action(g,g.host,"state");assert.equal(review.meme.phase,"review");assert.ok(review.room.players.every(p=>p.score===1000));
-  assert.ok(review.meme.entries.every(e=>e.author&&e.points===1000));
-  assert.equal((await action(g,g.host,"meme-vote-done")).status,409);
-  const finished=await action(g,g.host,"state",{},review.meme.endsAt);assert.equal(finished.room.phase,"finished");assert.equal(finished.room.winners.length,3);
-  assert.ok(finished.room.players.every(p=>p.score===1000));
-});
+  const state = await call(db, {...host, action: "start"});
+  return {db, host, people, state, t: state.meme.startsAt};
+}
+const action = (g, p, action, extra = {}, time = g.t) => call(g.db, {
+  ...p, action, match: g.state.room.match, round: g.state.meme.id, ...extra
+}, time);
+const caption = (text, count = 1) => ({style: "impact", captions: Array.from({length: count}, () => ({top: text, bottom: ""}))});
+async function next(g) {
+  g.t = g.state.meme.endsAt;
+  g.state = await action(g, g.host, "state");
+}
+async function submitAll(g) {
+  for (let i = 0; i < g.people.length; i++) {
+    g.state = await action(g, g.people[i], "meme-submit", caption("Caption " + i, g.state.room.settings.memeFrames));
+    assert.equal(g.state.status, 200);
+  }
+}
 
-test("Creation/voting deadlines publish saved captions and default missing votes to neutral",async()=>{
-  const g=await game({captionTime:30,memeRounds:1});
-  assert.equal((await action(g,g.host,"meme-submit",caption("too early"),g.t-1)).status,409);
-  assert.equal((await action(g,g.host,"meme-submit",caption(""))).status,400);
-  assert.equal((await action(g,g.host,"meme-draft",caption("x".repeat(181)))).status,400);
-  await action(g,g.host,"meme-draft",caption("Saved at deadline"));
-  const vote=await action(g,g.people[1],"state",{},g.state.meme.endsAt);assert.equal(vote.meme.entries.length,1);assert.equal(vote.meme.entries[0].captions[0].top,"Saved at deadline");
-  const review=await action(g,g.people[1],"state",{},vote.meme.endsAt);assert.equal(review.meme.phase,"review");assert.equal(review.meme.entries[0].points,0);
-  assert.equal((await action(g,g.host,"meme-submit",caption("Late"),review.meme.endsAt-1)).status,409);
-});
-
-test("Three rounds accumulate negative scores, keep previous rounds immutable and choose the highest total",async()=>{
-  const g=await game({memeRounds:3});
-  for(let round=1;round<=3;round++){
-    const previousId=g.state.meme.id;await submitAll(g);
-    for(let i=0;i<g.people.length;i++){
-      const state=await action(g,g.people[i],"state"),entry=state.meme.entries.find(e=>!e.mine);
-      // Host's memes receive +1000; guest's memes receive -1000.
-      await action(g,g.people[i],"meme-vote",{meme:entry.id,value:i?1:-1});
-      g.state=await action(g,g.people[i],"meme-vote-done");
+test("Eight players get distinct single frames and four-panel sets, with shared frames opt-in", async () => {
+  for (const [count, shared] of [[1, false], [4, false], [4, true]]) {
+    const g = await game({memeFrames: count, sameMemeFrames: shared}, 8);
+    const hidden = (await loadRoom(g.db, g.host.code, g.t)).state;
+    const personal = await Promise.all(g.people.map(p => action(g, p, "state")));
+    assert.equal(new Set(personal.flatMap(p => p.meme.frames.map(frame => frame.token))).size, count * (shared ? 1 : 8));
+    for (const [i, player] of personal.entries()) {
+      assert.equal(player.meme.frames.length, count);
+      assert.deepEqual(player.prefetch, []);
+      for (const frame of hidden.sequence) {
+        const own = player.meme.frames.some(image => image.token === frame.token);
+        assert.equal(!!allowedFrame(hidden, frame.token, g.t, g.people[i].token), own);
+        assert.equal(allowedFrame(hidden, frame.token, g.t), null);
+        assert.ok(!JSON.stringify(player).includes(frame.episode));
+      }
     }
-    assert.equal(g.state.meme.phase,"review");
-    assert.deepEqual(g.state.room.players.map(p=>p.score),[round*1000,-round*1000]);
-    g.t=g.state.meme.endsAt;g.state=await action(g,g.host,"state");
-    if(round<3){assert.equal(g.state.meme.number,round+1);g.t=g.state.meme.startsAt;assert.equal((await action(g,g.host,"meme-submit",{...caption("Stale"),round:previousId})).status,409);}
+    const saved = await action(g, g.host, "meme-draft", caption("Secret caption", count));
+    assert.equal(saved.meme.own.captions[0].top, "Secret caption");
+    const guest = await action(g, g.people[1], "state");
+    assert.deepEqual(guest.meme.entries, []);
+    assert.ok(!JSON.stringify(guest).includes("Secret caption"));
+    await submitAll(g);
+    assert.deepEqual(g.state.meme.entries[0].frames,
+      personal[Number(g.state.meme.entries[0].captions[0].top.at(-1))].meme.frames);
   }
-  assert.equal(g.state.room.phase,"finished");assert.deepEqual(g.state.room.winners,[g.state.room.players[0].id]);
 });
 
-test("Empty rounds advance automatically and old lobby settings gain meme defaults",async()=>{
-  const g=await game({memeRounds:1});g.state=await action(g,g.host,"state",{},g.state.meme.endsAt);
-  assert.equal(g.state.meme.phase,"review");assert.deepEqual(g.state.meme.entries,[]);
-  const finished=await action(g,g.host,"state",{},g.state.meme.endsAt);assert.equal(finished.room.phase,"finished");
-  const db=database(),created=await call(db,{action:"create",name:"Host",mode:"speed"}),code=created.room.code;
-  const stored=await loadRoom(db,code),legacy=stored.state;delete legacy.settings.memeRounds;delete legacy.settings.captionTime;delete legacy.settings.memeFrames;
-  await db.prepare("UPDATE cg_mp_rooms SET state=? WHERE code=?").bind(JSON.stringify(legacy),code).run();
-  await call(db,{action:"join",name:"Guest",code});const auth={code,token:created.credentials.token};
-  await call(db,{...auth,action:"mode",mode:"memeBattle"});const started=await call(db,{...auth,action:"start"});assert.equal(started.meme.total,3);assert.equal(started.meme.frames.length,1);
+test("Sequential voting reveals only the current meme, holds each window and rejects stale, self and duplicate ratings", async () => {
+  const g = await game({memeRounds: 1}, 3);
+  const assignments = await Promise.all(g.people.map(p => action(g, p, "state")));
+  await submitAll(g);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(g.state.meme.phase, "vote");
+    assert.equal(g.state.meme.presented, i + 1);
+    assert.equal(g.state.meme.endsAt - g.state.meme.startsAt, 15000);
+    assert.equal(g.state.meme.entries.length, 1);
+    assert.deepEqual(g.state.meme.frames, []);
+    const [entry] = g.state.meme.entries;
+    assert.ok(!("author" in entry) && !("points" in entry));
+    const owner = Number(entry.captions[0].top.at(-1));
+    const hidden = (await loadRoom(g.db, g.host.code, g.t)).state;
+    for (const other of assignments.flatMap(s => s.meme.frames)) {
+      assert.equal(!!allowedFrame(hidden, other.token, g.t, g.host.token), entry.frames.some(frame => frame.token === other.token));
+    }
+    assert.equal((await action(g, g.people[owner], "meme-vote", {meme: entry.id, value: 1})).status, 403);
+    assert.equal((await action(g, g.host, "meme-vote", {meme: crypto.randomUUID(), value: 1})).status, 409);
+    for (const p of g.people.filter((_, i) => i !== owner)) {
+      const results = await Promise.all([1, -1].map(value => action(g, p, "meme-vote", {meme: entry.id, value})));
+      assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    }
+    assert.equal((await action(g, g.host, "state", {}, g.state.meme.endsAt - 1)).meme.entries[0].id, entry.id);
+    await next(g);
+    assert.equal((await action(g, g.host, "meme-vote", {meme: entry.id, value: 1})).status, 409);
+  }
+  assert.equal(g.state.meme.phase, "favorite");
+  assert.equal(g.state.meme.entries.length, 3);
+});
+
+test("Independent favorite picks, disconnects, round winners, overall ties and restart", async () => {
+  const g = await game({memeRounds: 2}, 3);
+  for (let round = 1; round <= 2; round++) {
+    if (round > 1) g.t = g.state.meme.startsAt;
+    await submitAll(g);
+    for (let i = 0; i < 3; i++) {
+      const entry = g.state.meme.entries[0];
+      if (entry.captions[0].top !== "Caption 0") await action(g, g.host, "meme-vote", {meme: entry.id, value: -1});
+      await next(g);
+    }
+    assert.equal(g.state.meme.phase, "favorite");
+    const favorite = g.state.meme.entries.find(e => e.captions[0].top === "Caption " + round);
+    const own = g.state.meme.entries.find(e => e.mine);
+    assert.equal((await action(g, g.host, "meme-favorite", {meme: own.id})).status, 403);
+    assert.equal((await action(g, g.host, "meme-favorite", {meme: favorite.id})).meme.favorite, favorite.id);
+    assert.equal((await action(g, g.host, "meme-favorite", {meme: favorite.id})).status, 409);
+    if (round === 2) await action(g, g.people[1], "leave");
+    await next(g);
+    assert.equal(g.state.meme.phase, "review");
+    const selected = g.state.meme.entries.find(e => e.id === favorite.id);
+    assert.equal(selected.points, round === 1 ? -500 : -1000);
+    assert.equal(selected.favorites, 1);
+    await next(g);
+  }
+  assert.equal(g.state.room.phase, "finished");
+  assert.deepEqual(g.state.meme.awards.map(e => [e.round, e.favorites]), [[1, 1], [2, 1]]);
+  assert.equal(g.state.meme.rounds.length, 2);
+  assert.deepEqual(g.state.room.winners, [g.state.me.id]);
+  const awardFrame = g.state.meme.awards[0].frames[0];
+  const finished = (await loadRoom(g.db, g.host.code, g.t)).state;
+  assert.ok(allowedFrame(finished, awardFrame.token, g.t, g.host.token));
+  const reset = await action(g, g.host, "reset");
+  assert.equal(reset.meme, null);
+  assert.ok(reset.room.players.every(p => p.score === 0));
+  assert.equal(allowedFrame((await loadRoom(g.db, g.host.code, g.t)).state, awardFrame.token, g.t, g.host.token), null);
+});
+
+test("Creation expiry publishes saved captions, late polls catch up and empty rounds finish", async () => {
+  const g = await game({captionTime: 30, memeRounds: 1});
+  assert.equal((await action(g, g.host, "meme-submit", caption("Too early"), g.t - 1)).status, 409);
+  assert.equal((await action(g, g.host, "meme-submit", caption(""))).status, 400);
+  assert.equal((await action(g, g.host, "meme-draft", caption("x".repeat(181)))).status, 400);
+  await action(g, g.host, "meme-draft", caption("Saved at deadline"));
+  await next(g);
+  assert.equal(g.state.meme.entries[0].captions[0].top, "Saved at deadline");
+  const finished = await action(g, g.host, "state", {}, g.state.meme.endsAt + 28000);
+  assert.equal(finished.room.phase, "finished");
+  assert.equal(finished.meme.entries[0].points, 0);
+
+  const empty = await game({memeRounds: 1});
+  await next(empty);
+  assert.equal(empty.state.meme.phase, "review");
+  assert.deepEqual(empty.state.meme.entries, []);
+  await next(empty);
+  assert.equal(empty.state.room.phase, "finished");
+  for (const settings of [{memeRounds: 0}, {memeRounds: 11}, {captionTime: 29}, {captionTime: 301}, {memeFrames: 2}, {sameMemeFrames: "false"}]) {
+    assert.equal((await call(empty.db, {action: "create", name: "Invalid", mode: "memeBattle", settings})).status, 400);
+  }
 });

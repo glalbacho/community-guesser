@@ -20,8 +20,8 @@ test("Daily labels do not show Berlin or a reset hour",()=>{
   assert.doesNotMatch(html,/resets 06:00 Berlin time/);
   assert.doesNotMatch(game,/resets 06:00 Berlin|dailyDate\(\) \+ " \(Berlin\)/);
   assert.match(game,/communityleDate\.textContent = dailyDate\(\);/);
-  assert.match(game,/if \(challenge === "daily"\) message = dailyDate\(\);/);
-  assert.match(game,/progressDetail\.textContent = dailyDate\(\);/);
+  assert.match(game,/message = dailyDate\(\) \+ " · Round "/);
+  assert.match(game,/progressDetail\.textContent = dailyDate\(\) \+ " · 5 \/ 5 completed"/);
   // The change is presentational only: server daily puzzles still align worldwide.
   assert.match(engine,/timeZone:"Europe\/Berlin"/);
 });
@@ -33,8 +33,8 @@ test("Hall of Fame no longer shows minimum point or mode-count captions",()=>{
 
 test("Keyboard replay requests focus once the async game start succeeds",()=>{
   assert.match(game,/resetGame\(focusAfterReplay=false\)/);
-  assert.match(game,/if\(focusInputAfterReplay && !gameOver && !textAnswer\.hidden && !input\.disabled\)/);
-  assert.match(game,/focusInputAfterReplay=false;\s*input\.focus\(\);/);
+  assert.match(game,/if\(focusInputAfterReplay\)\s*\{\s*focusInputAfterReplay=false;/);
+  assert.match(game,/if\(!gameOver && !awaitingNext && !textAnswer\.hidden && !input\.disabled\)input\.focus\(\);/);
   assert.match(game,/event\.preventDefault\(\);\s*resetGame\(true\);\s*\}\);\s*\/\/ First click/);
 });
 

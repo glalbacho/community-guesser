@@ -1,30 +1,47 @@
 import {json} from "../../src/server/engine.js";
-import {multiplayerAction} from "../../src/server/multiplayer.js";
-import {rateLimit,rateLimitSession} from "../../src/server/rate-limit.js";
+import {bearerToken, multiplayerAction} from "../../src/server/multiplayer.js";
+import {MAX_DRAWING_BYTES} from "../../src/server/drawing-storage.js";
+import {boundedBody} from "../../src/server/request-body.js";
+import {rateLimit, rateLimitSession} from "../../src/server/rate-limit.js";
 
-export async function onRequest({request,env}){
-  if(!env.DB)return json({error:"The multiplayer database is not connected."},503);
-  if(request.method!=="POST")return json({error:"Method not allowed."},405);
-  if(Number(request.headers.get("content-length"))>8192)return json({error:"Request too large."},413);
-  try{
-    const input=await request.json();
-    if(!input||typeof input!=="object"||Array.isArray(input))return json({error:"Invalid request."},400);
-    const db=env.DB.withSession?env.DB.withSession("first-primary"):env.DB;
-    const reading=input.action==="state";
-    const drafting=input.action==="meme-draft";
-    const limit=await rateLimit(db,request,reading?"mp-read":drafting?"mp-draft":"mp-action",reading?16000:drafting?1600:300,300);
-    if(limit)return limit;
-    if(["create","join"].includes(input.action)){
-      const limit=await rateLimit(db,request,"mp-join",30,300);
-      if(limit)return limit;
-    }else{
-      const limit=await rateLimitSession(db,reading?"mp-player-read":drafting?"mp-player-draft":"mp-player-action",input.token,reading?1500:180,300);
-      if(limit)return limit;
+export async function onRequest({request, env}) {
+  if (!env.DB) return json({error: "The multiplayer database is not connected."}, 503);
+  if (request.method !== "POST") return json({error: "Method not allowed."}, 405);
+  try {
+    const db = env.DB.withSession ? env.DB.withSession("first-primary") : env.DB;
+    const mime = request.headers.get("Content-Type");
+    const binary = mime === "image/png" || mime === "image/webp";
+    let input;
+    if (binary) {
+      const query = new URL(request.url).searchParams;
+      const action = query.get("action"), step = query.get("step");
+      if (!["drawing-draft", "drawing-submit"].includes(action) || !/^\d{1,2}$/.test(step || "")) {
+        return json({error: "Invalid drawing request."}, 400);
+      }
+      input = {action, step: Number(step), code: query.get("code"), match: query.get("match"), token: bearerToken(request)};
+      if (!input.token) return json({error: "Your lobby session is unavailable. Join again."}, 403);
+    } else {
+      const body = await boundedBody(request, 8192);
+      if (!body) return json({error: "Request too large."}, 413);
+      input = JSON.parse(new TextDecoder().decode(body));
+      if (!input || typeof input !== "object" || Array.isArray(input)) return json({error: "Invalid request."}, 400);
     }
-    return await multiplayerAction(db,input);
-  }catch(error){
-    if(error instanceof SyntaxError)return json({error:"Invalid JSON."},400);
-    console.error("Multiplayer API failed",error);
-    return json({error:"Multiplayer is temporarily unavailable. Please reconnect."},503);
+    const reading = input.action === "state";
+    const drafting = ["meme-draft", "drawing-draft"].includes(input.action);
+    const limit = await rateLimit(db, request, reading ? "mp-read" : drafting ? "mp-draft" : "mp-action",
+      reading ? 16000 : drafting ? 2400 : 300, 300);
+    if (limit) return limit;
+    const joining = ["create", "join"].includes(input.action);
+    const playerLimit = joining ? await rateLimit(db, request, "mp-join", 30, 300)
+      : await rateLimitSession(db, reading ? "mp-player-read" : drafting ? "mp-player-draft" : "mp-player-action",
+        input.token, reading ? 1500 : 180, 300);
+    if (playerLimit) return playerLimit;
+    const bytes = binary ? await boundedBody(request, MAX_DRAWING_BYTES) : null;
+    if (binary && !bytes) return json({error: "Drawing too large."}, 413);
+    return await multiplayerAction(db, input, Date.now(), binary ? {bytes, mime} : null);
+  } catch (error) {
+    if (error instanceof SyntaxError) return json({error: "Invalid JSON."}, 400);
+    console.error("Multiplayer API failed", error);
+    return json({error: "Multiplayer is temporarily unavailable. Please reconnect."}, 503);
   }
 }

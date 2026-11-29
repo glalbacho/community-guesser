@@ -1,0 +1,277 @@
+(() => {
+  "use strict";
+
+  window.COMMUNITY_DRAWING_UI = ({cache, episodes, now, send, isActive}) => {
+    const $ = id => document.getElementById("mp-drawing-" + id);
+    const panel = $("game"), form = $("form"), gallery = $("results");
+    const sourceImage = $("source-image"), sourceText = $("source-text"), retry = $("retry");
+    const description = $("description"), episode = $("episode"), canvas = $("canvas");
+    const tools = $("tools"), submit = $("submit"), eraser = $("eraser");
+    const titles = {draw: "Draw what you see", describe: "Describe the drawing", guess: "Guess the original episode"};
+    const sourceNames = {frame: "Original screenshot", draw: "Previous drawing", describe: "Previous description"};
+    const teamLabel = (id, players) => players.find(player => player.id === id)?.name || "Player";
+    const episodeLabel = id => episodes.find(episode => episode.id === id)?.title || id;
+    let data, task, editor, key = "", busy = false, saving = false, sending = false, restoring = false;
+    let revision = 0, saved = 0, lastSave = 0, error = "", sourceFailed = false, submitPending = false;
+
+    for (const ep of episodes) {
+      const option = document.createElement("option");
+      option.value = ep.id;
+      option.textContent = ep.title + " (" + ep.id + ")";
+      episode.appendChild(option);
+    }
+
+    function change() { revision++; error = ""; }
+    function clear() {
+      key = ""; data = task = null;
+      cache.clear();
+      editor?.reset();
+      editor?.setEnabled(false);
+      form.hidden = panel.hidden = gallery.hidden = true;
+      gallery.replaceChildren();
+      sourceImage.removeAttribute("src");
+      sourceImage.hidden = sourceText.hidden = retry.hidden = true;
+    }
+
+    async function showSource(source) {
+      const current = key;
+      sourceImage.hidden = sourceText.hidden = retry.hidden = true;
+      sourceImage.removeAttribute("src");
+      sourceFailed = false;
+      $("source-label").textContent = sourceNames[source.kind];
+      if (!source.image) {
+        sourceText.hidden = false;
+        sourceText.textContent = source.value || "The previous player did not submit anything.";
+        return;
+      }
+      sourceText.hidden = false;
+      sourceText.textContent = "Loading image…";
+      try {
+        const url = await cache.load(source.image);
+        if (key !== current) return;
+        sourceImage.src = url;
+        sourceImage.alt = sourceNames[source.kind];
+        sourceImage.hidden = false;
+        sourceText.hidden = true;
+      } catch (_) {
+        if (key !== current) return;
+        sourceFailed = true;
+        sourceText.textContent = "Image could not load.";
+        retry.hidden = false;
+      }
+    }
+
+    async function restore(frame) {
+      const current = key;
+      restoring = true;
+      try {
+        const image = new Image();
+        image.src = await cache.load(frame);
+        await image.decode();
+        if (current === key) editor.restore(image);
+      } catch (_) {
+        if (current === key) error = "The saved drawing could not load. You can still start a new drawing.";
+      } finally {
+        if (current === key) {
+          cache.forget(frame);
+          restoring = false;
+          tick();
+        }
+      }
+    }
+
+    function startTask() {
+      form.hidden = false;
+      retry.hidden = true;
+      revision = saved = lastSave = 0;
+      saving = sending = restoring = submitPending = false;
+      error = "";
+      $("editor").hidden = task.kind !== "draw";
+      $("description-label").hidden = task.kind !== "describe";
+      $("episode-label").hidden = task.kind !== "guess";
+      description.value = task.kind === "describe" ? task.draft || "" : "";
+      episode.value = task.kind === "guess" ? task.draft || "" : "";
+      if (task.kind === "draw") {
+        editor ??= window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: change});
+        editor.reset();
+        if (task.draft) restore(task.draft);
+      }
+      showSource(task.source);
+    }
+
+    function renderResults(chains, players) {
+      gallery.replaceChildren();
+      chains.forEach((chain, i) => {
+        const details = document.createElement("details"), summary = document.createElement("summary");
+        const list = document.createElement("ol"), images = [];
+        summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain · " + episodeLabel(chain.episode);
+        details.append(summary, list);
+        function add(label, image, text) {
+          const item = document.createElement("li"), figure = document.createElement("figure");
+          const caption = document.createElement("figcaption");
+          caption.textContent = label;
+          figure.appendChild(caption);
+          if (image) {
+            const img = document.createElement("img"), retry = document.createElement("button");
+            img.alt = label;
+            retry.type = "button";
+            retry.className = "mp-button secondary";
+            retry.textContent = "Retry image";
+            retry.hidden = true;
+            const current = key;
+            let ready = false;
+            async function load() {
+              if (ready) return;
+              retry.hidden = true;
+              try {
+                const url = await cache.load(image);
+                if (key !== current) return;
+                img.src = url;
+                ready = true;
+              } catch (_) {
+                if (key === current) retry.hidden = false;
+              }
+            }
+            retry.addEventListener("click", load);
+            figure.append(img, retry);
+            images.push(load);
+          } else {
+            const value = document.createElement("p");
+            value.textContent = text || "No submission";
+            figure.appendChild(value);
+          }
+          item.appendChild(figure);
+          list.appendChild(item);
+        }
+        add("Original screenshot", chain.frame);
+        chain.history.forEach((entry, step) => {
+          const author = teamLabel(entry.author, players);
+          if (entry.kind === "guess") {
+            const answer = entry.value && episodeLabel(entry.value) + (entry.correct ? " · Correct" : " · Incorrect");
+            add(author + "’s guess", null, answer);
+          } else {
+            const label = (step + 1) + ". " + author + (entry.kind === "draw" ? " drew" : " described");
+            add(label, entry.image, entry.value);
+          }
+        });
+        const load = () => { if (details.open) images.forEach(loadImage => loadImage()); };
+        details.addEventListener("toggle", load);
+        gallery.appendChild(details);
+        if (i === 0) {
+          details.open = true;
+          load();
+        }
+      });
+    }
+
+    function render(next, working) {
+      if (!next?.drawing) {
+        if (key) clear();
+        return;
+      }
+      data = next;
+      task = next.drawing.task;
+      busy = working;
+      panel.hidden = false;
+      const current = next.room.match + ":" + (task?.step ?? "review");
+      if (current !== key) {
+        key = current;
+        cache.clear();
+        if (task) startTask();
+        else {
+          form.hidden = true;
+          editor?.setEnabled(false);
+          renderResults(next.drawing.results || [], next.room.players);
+        }
+      }
+      gallery.hidden = !!task;
+      $("phase").textContent = task ? (task.step + 1) + " · " + titles[task.kind] : "Drawing chains";
+      tick();
+    }
+
+    async function save(final) {
+      const current = key, step = task.step, match = data.room.match, rev = revision;
+      const value = task.kind === "describe" ? description.value : episode.value;
+      const drawing = task.kind === "draw";
+      saving = true;
+      sending = final;
+      lastSave = now();
+      error = "";
+      try {
+        const blob = drawing ? await editor.exportBlob() : null;
+        if (current !== key) return;
+        await send(final ? "drawing-submit" : "drawing-draft", {match, step, ...(drawing ? {} : {value})}, blob);
+        if (current === key) saved = rev;
+      } catch (failure) {
+        if (key === current) error = failure.message || "Could not save. Retrying while time remains.";
+      } finally {
+        if (key === current) {
+          saving = sending = false;
+          const queued = submitPending;
+          submitPending = false;
+          if (queued && isActive() && !task.submitted && now() < task.deadline) save(true);
+          else tick();
+        }
+      }
+    }
+
+    function tick() {
+      if (!data || panel.hidden) return;
+      const status = $("status");
+      if (!task) {
+        $("clock").textContent = "";
+        status.textContent = "";
+        return;
+      }
+      const left = task.deadline - now();
+      const editable = isActive() && !task.submitted && left > 0 && !restoring && !sending && !submitPending;
+      $("clock").textContent = Math.max(0, Math.ceil(left / 1000)) + "s";
+      tools.disabled = description.disabled = episode.disabled = !editable;
+      editor?.setEnabled(editable && task.kind === "draw");
+      const hasAnswer = task.kind === "draw" ? revision > 0 || !!task.draft
+        : task.kind === "describe" ? !!description.value.trim() : !!episode.value;
+      submit.disabled = busy || !editable || !hasAnswer;
+      const message = task.submitted ? "Submitted. Waiting for the other players…"
+        : left <= 0 ? "Time’s up. Advancing to the next turn…"
+        : restoring ? "Restoring your saved drawing…"
+        : sending || submitPending ? "Submitting…"
+        : error || (saving ? "Saving…" : "Your latest saved work will be submitted when time runs out.");
+      if (status.textContent !== message) status.textContent = message;
+      const interval = left > 8000 ? 3500 : 700;
+      if (editable && !busy && !saving && revision !== saved && now() - lastSave >= interval) save(false);
+    }
+
+    retry.addEventListener("click", () => {
+      if (task?.source.image && sourceFailed) {
+        cache.forget(task.source.image);
+        showSource(task.source);
+      }
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      if (saving) {
+        submitPending = true;
+        tick();
+      } else {
+        save(true);
+        tick();
+      }
+    });
+    description.addEventListener("input", change);
+    episode.addEventListener("change", change);
+    $("color").addEventListener("input", event => {
+      editor.setColor(event.target.value);
+      eraser.setAttribute("aria-pressed", "false");
+    });
+    $("size").addEventListener("input", event => editor.setSize(Number(event.target.value)));
+    eraser.addEventListener("click", () => {
+      const enabled = eraser.getAttribute("aria-pressed") !== "true";
+      eraser.setAttribute("aria-pressed", String(enabled));
+      editor.setEraser(enabled);
+    });
+    $("undo").addEventListener("click", () => editor.undo());
+    $("clear").addEventListener("click", () => editor.clear());
+    return {render, tick, clear};
+  };
+})();

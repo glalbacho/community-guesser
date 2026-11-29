@@ -6,7 +6,7 @@ import vm from "node:vm";
 // Exercise the actual document-level keyboard handler in game.js, rather than
 // a second implementation that could diverge from the production behavior.
 const source=readFileSync(new URL("../js/game.js",import.meta.url),"utf8");
-const marker='  document.addEventListener("keydown", event => {\n    if (event.altKey || event.ctrlKey || event.metaKey || menu.classList.contains("open")) return;';
+const marker='  document.addEventListener("keydown", event => {\n    if (activeView !== "game" || event.altKey || event.ctrlKey || event.metaKey || menu.classList.contains("open")) return;';
 const start=source.indexOf(marker);
 const end=source.indexOf('  function buildChoices()',start);
 assert.ok(start>=0&&end>start,"Expected screenshot keyboard handler was not found.");
@@ -28,6 +28,8 @@ function harness(frame=0,{enabled=true,imageCount=3}={}){
     menu:{classList:{contains(){return false;}}},
     input,
     currentFrame:frame,
+    activeView:"game",
+    revealEnabled:()=>false,
     currentRound:{frames:Array.from({length:imageCount},()=>({}))},
     threeEnabled:()=>enabled,
     moveFrame(direction){
@@ -83,6 +85,8 @@ test("Other input fields, textareas, shortcuts and non-three-image modes are una
   assert.deepEqual(h.press("ArrowLeft",h.input,{altKey:true}),{prevented:false,frame:1});
   const normal=harness(1,{enabled:false});
   assert.deepEqual(normal.press("ArrowRight"),{prevented:false,frame:1});
+  h.sandbox.activeView="multiplayer";
+  assert.deepEqual(h.press("ArrowRight",h.other),{prevented:false,frame:1});
 });
 
 test("The same boundary behavior applies to Custom Game with three screenshots",()=>{

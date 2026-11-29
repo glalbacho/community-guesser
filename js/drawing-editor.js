@@ -1,4 +1,4 @@
-/* Standalone drawing editor for future multiplayer drawing modes. */
+/* Pointer-based drawing editor for multiplayer. */
 (() => {
   "use strict";
   window.COMMUNITY_DRAWING_EDITOR = (canvas, {onChange = () => {}, maxUndo = 20} = {}) => {
@@ -35,21 +35,22 @@
     function down(e) {
       if(!enabled || pointer!==null || e.button!==0) return;
       e.preventDefault();remember();pointer=e.pointerId;
-      canvas.setPointerCapture(pointer);last=point(e);stroke(last,last);
+      canvas.setPointerCapture(pointer);last=point(e);stroke(last,last);onChange();
     }
     function move(e) {
       if(e.pointerId!==pointer || !enabled) return;
       e.preventDefault();
-      for(const sample of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
+      const samples=e.getCoalescedEvents?.();
+      for(const sample of samples?.length ? samples : [e]) {
         const next=point(sample);stroke(last,next);last=next;
       }
+      onChange();
     }
     function finish(e) {
       if(e && e.pointerId!==pointer) return;
       if(pointer===null) return;
       const old=pointer;pointer=null;last=null;
       if(canvas.hasPointerCapture(old)) canvas.releasePointerCapture(old);
-      onChange();
     }
     const listeners = {pointerdown:down,pointermove:move,pointerup:finish,pointercancel:finish,lostpointercapture:finish};
     Object.entries(listeners).forEach(([name,fn])=>canvas.addEventListener(name,fn));
@@ -61,7 +62,20 @@
       undo() { if(enabled && pointer===null && history.length){ctx.putImageData(history.pop(),0,0);onChange();} },
       clear() { if(enabled && pointer===null){remember();white();onChange();} },
       reset() { finish();history.length=0;white(); },
-      exportBlob(type="image/webp",quality=0.85) { return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("Drawing export failed")),type,quality)); },
+      restore(image) { ctx.drawImage(image,0,0,canvas.width,canvas.height); },
+      async exportBlob() {
+        const encode = (surface, type, quality) => new Promise((resolve,reject) =>
+          surface.toBlob(blob=>blob?resolve(blob):reject(new Error("Drawing export failed.")),type,quality));
+        for(const quality of [0.85,0.55]){
+          const blob=await encode(canvas,"image/webp",quality);
+          if(blob.size<=256*1024)return blob;
+          if(blob.type!=="image/webp")break;
+        }
+        const small=document.createElement("canvas");
+        small.width=320;small.height=180;
+        small.getContext("2d",{alpha:false}).drawImage(canvas,0,0,small.width,small.height);
+        return encode(small,"image/png");
+      },
       destroy() { finish();Object.entries(listeners).forEach(([name,fn])=>canvas.removeEventListener(name,fn));history.length=0; }
     };
   };

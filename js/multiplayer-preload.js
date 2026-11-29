@@ -2,7 +2,7 @@
   "use strict";
   // Keep decoded images in memory: the protected image endpoint intentionally
   // uses no-store, so warming the HTTP cache alone would still download twice.
-  window.COMMUNITY_MP_PRELOAD = function(){
+  window.COMMUNITY_MP_PRELOAD = function(fetchFrame = (frame, options) => fetch(frame.image, options)){
     const entries=new Map();
     function release(entry){
       entry.controller.abort();
@@ -15,7 +15,7 @@
       entries.set(frame.token,entry);
       entry.promise=(async()=>{
         try{
-          const response=await fetch(frame.image,{cache:"no-store",signal:entry.controller.signal});
+          const response=await fetchFrame(frame,{cache:"no-store",signal:entry.controller.signal});
           if(!response.ok)throw new Error("Screenshot unavailable");
           const blob=await response.blob();
           if(entry.controller.signal.aborted)throw new Error("Preload cancelled");

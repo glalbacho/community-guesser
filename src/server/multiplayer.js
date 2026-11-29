@@ -1,8 +1,10 @@
 import {EPISODES, secureRandomInt, json} from "./engine.js";
 import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
-import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme} from "./meme-battle.js";
+import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
 
-import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults} from "./drawing-game.js";
+import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
+import {DRAWING_TTL, validDrawing, setupDrawingStorage, writeDrawing, drawingMatchStorage, cleanupDrawings} from "./drawing-storage.js";
+
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
 
 const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -20,13 +22,14 @@ function settingsFrom(input={}){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
   const settings={winCondition:input.winCondition??"points",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,memeRounds:input.memeRounds??3,
-    captionTime:input.captionTime??90,memeFrames:input.memeFrames??1,drawingRounds:input.drawingRounds??3,drawingTime:input.drawingTime??60,decreasingTime:input.decreasingTime===true};
+    captionTime:input.captionTime??90,memeFrames:input.memeFrames??1,sameMemeFrames:input.sameMemeFrames??false,drawingRounds:input.drawingRounds??3,drawingTime:input.drawingTime??60,decreasingTime:input.decreasingTime===true};
   requireThat(["points","rounds"].includes(settings.winCondition),"Choose a points goal or a round limit.");
   requireThat(Number.isInteger(settings.targetScore)&&settings.targetScore>=1&&settings.targetScore<=100,"Choose a points goal between 1 and 100.");
   requireThat(Number.isInteger(settings.rounds)&&settings.rounds>=1&&settings.rounds<=100,"Choose between 1 and 100 rounds.");
   requireThat(Number.isInteger(settings.duration)&&settings.duration>=15&&settings.duration<=600,"Choose a duration between 15 and 600 seconds.");
   requireThat(Number.isInteger(settings.memeRounds)&&settings.memeRounds>=1&&settings.memeRounds<=10,"Choose between 1 and 10 meme rounds.");
   requireThat(Number.isInteger(settings.captionTime)&&settings.captionTime>=30&&settings.captionTime<=300,"Choose between 30 and 300 seconds to create a meme.");
+  requireThat(typeof settings.sameMemeFrames==="boolean","Choose shared or different frames.");
   requireThat([1,4].includes(settings.memeFrames),"Choose one frame or a four-frame comic.");
   requireThat(Number.isInteger(settings.drawingRounds)&&settings.drawingRounds>=1&&settings.drawingRounds<=10,"Choose 1–10 drawing rounds.");
   requireThat(Number.isInteger(settings.drawingTime)&&settings.drawingTime>=15&&settings.drawingTime<=300,"Choose 15–300 seconds.");
@@ -74,7 +77,7 @@ function finish(s,at){
   s.phase="finished";s.finishedAt=at;
   const players=s.players.filter(p=>!p.left);
   const best=players.length?Math.max(...players.map(p=>p.score)):0;
-  s.winners=players.filter(p=>p.score===best).map(p=>p.id);
+  s.winners=s.mode==="copyFrame"||s.mode==="telephone"?[]:players.filter(p=>p.score===best).map(p=>p.id);
 }
 function tick(s,at){
   let changed=false;
@@ -85,7 +88,8 @@ function tick(s,at){
   }
   if(s.phase!=="playing")return changed;
   if(isDrawing(s)){
-    if(advanceDrawing(s.drawing,at)){
+    const active=s.drawing.ids.filter(id=>s.players.some(p=>p.id===id&&!p.left));
+    if(advanceDrawing(s.drawing,at,active)){
       if(s.drawing.phase==="review"){
         for(const chain of drawingResults(s.drawing))for(const entry of chain.history)if(entry.correct){const member=s.players.find(p=>p.id===entry.author);if(member)member.score++;}
         finish(s,at);
@@ -117,7 +121,7 @@ function start(s,at){
     s.drawing=createDrawingGame(ready.map(p=>p.id),s.sequence,{...s.settings,mode:s.mode},at);return;
   }
   if(s.mode==="memeBattle"){
-    s.startsAt=at+3000;s.endsAt=at+6*60*60*1000;s.winners=[];s.last=null;s.meme=null;
+    s.startsAt=at+3000;s.endsAt=at+6*60*60*1000;s.winners=[];s.last=null;s.meme=null;s.memeResults=[];
     beginMemeRound(s,at);return;
   }
   const settings=settingsFor(s);
@@ -137,6 +141,20 @@ function roundAt(s,index){
   const frame=s.sequence[index];
   return frame?{token:frame.token,image:"/api/multiplayer/frame/"+s.code+"/"+frame.token,number:index+1}:null;
 }
+function imageLink(state, token, type = "frame") {
+  return {token, image: "/api/multiplayer/" + type + "/" + state.code + "/" + token};
+}
+function publicDrawing(s,p) {
+  const sourceLink = source => source.value && ["frame", "draw"].includes(source.kind)
+    ? {...source, image: imageLink(s, source.value, source.kind === "draw" ? "drawing" : "frame")} : source;
+  const task = drawingTask(s.drawing, p.id);
+  return {
+    task: task && {...task, source: sourceLink(task.source), draft: task.kind === "draw" && task.draft ? imageLink(s, task.draft, "drawing") : task.draft},
+    results: drawingResults(s.drawing)?.map(({frame,history}) => ({
+      episode: frame.episode, frame: imageLink(s, frame.token), history: history.map(sourceLink)
+    })) ?? null
+  };
+}
 function snapshot(row,p,at,extra={}){
   const s=row.state;
   const index=s.mode==="speed"?s.index:p.index;
@@ -152,12 +170,14 @@ function snapshot(row,p,at,extra={}){
     me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index):null,
     prefetch:running&&s.mode!=="memeBattle"&&!isDrawing(s)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
-    ...(s.mode==="memeBattle"?{meme:publicMeme(s,p)}:{}),...(isDrawing(s)&&s.drawing?{drawing:{task:drawingTask(s.drawing,p.id),results:drawingResults(s.drawing)}}:{}),...extra};
+    ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
+    ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
 }
 async function create(db,input,at){
   const name=nickname(input.name);
   requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
   const settings=settingsFrom(input.settings);
+  if(DRAWING_MODES.includes(input.mode)){await setupDrawingStorage(db);await cleanupDrawings(db,at);}
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
     const owner=player(name,at);
@@ -171,9 +191,29 @@ async function create(db,input,at){
   }
   throw new GameError("Could not create a lobby. Try again.",503);
 }
-async function perform(db,input,at){
+function drawingAction(s, p, input, upload, at) {
+  requireThat(isDrawing(s)&&s.phase==="playing"&&s.match===input.match,"This drawing match has ended.",409);
+  const task=drawingTask(s.drawing,p.id);
+  requireThat(task&&task.step===input.step&&!task.submitted&&at<task.deadline,"This drawing task has ended or was already submitted.",409);
+  const draft=input.action==="drawing-draft";
+  let value;
+  if(task.kind==="draw"){
+    requireThat(upload,"Upload a drawing for this task.");
+    value=task.draft||crypto.randomUUID();
+  }else{
+    requireThat(!upload,"This task requires text.");
+    requireThat(typeof input.value==="string","Enter a description or choose an episode.");
+    value=input.value.trim();
+    const valid=task.kind==="describe"?value.length<=500&&(draft||!!value):episodes.has(value)||(draft&&value==="");
+    requireThat(valid,"Enter a description or choose an episode.");
+  }
+  submitDrawing(s.drawing,p.id,input.step,value,at,draft);
+  tick(s,at);
+  return upload&&{...upload,id:value,author:p.id,step:task.step};
+}
+async function perform(db,input,at,upload){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","state","mode","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-vote-done"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","state","mode","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
   const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
   requireThat(validCode(code),"Enter the six-character lobby code.");
@@ -183,7 +223,8 @@ async function perform(db,input,at){
     const s=row.state;
     requireThat(s.phase!=="closed","This lobby is closed.",410);
     let p=s.players.find(p=>!p.left&&validToken(input.token)&&p.token===input.token);
-    let changed=false,extra={};
+    const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
+    let changed=false,extra={},drawingWrite;
     if(input.action==="join"&&!p){
       const name=nickname(input.name);
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
@@ -191,9 +232,10 @@ async function perform(db,input,at){
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
       requireThat(s.players.length<8,"This lobby is full.",409);
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
-      p=player(name,at);s.players.push(p);changed=true;extra.credentials={token:p.token};
+      p=player(name,at);s.players.push(p);changed=true;
     }
     requireThat(p,"Your lobby session is unavailable. Join again.",403);
+    if(input.action==="join")extra.credentials={token:p.token};
     if(at-p.lastSeen>=HEARTBEAT){p.lastSeen=at;changed=true;}
     changed=tick(s,at)||changed;
     const hostOnly=()=>requireThat(s.host===p.id,"Only the host can do that.",403);
@@ -209,7 +251,7 @@ async function perform(db,input,at){
         hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
         s.players=s.players.filter(p=>!p.left);
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
-        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;s.meme=null;s.drawing=null;
+        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
       case "guess":case "skip":{
         requireThat(s.mode!=="memeBattle"&&!isDrawing(s),"Use the editor in this mode.");
@@ -239,42 +281,83 @@ async function perform(db,input,at){
         }
         changed=true;break;
       }
-      case "meme-draft":case "meme-submit":case "meme-vote":case "meme-vote-done":
+      case "meme-draft":case "meme-submit":case "meme-vote":case "meme-favorite":
         requireThat(s.mode==="memeBattle","This lobby is not playing Meme Battle.");
         memeAction(s,p,input,at);changed=true;break;
+      case "drawing-draft":case "drawing-submit":
+        drawingWrite=drawingAction(s,p,input,upload,at);changed=true;break;
       case "leave":{
         p.left=true;changed=true;
         const remaining=s.players.filter(p=>!p.left);
         if(!remaining.length)s.phase="closed";
         else{
           if(p.id===s.host)s.host=(remaining.find(p=>online(p,at))||remaining[0]).id;
-          if(s.phase==="playing"&&remaining.length===1)finish(s,at);
+          if(s.phase==="playing"&&remaining.length===1&&!isDrawing(s)&&s.mode!=="memeBattle")finish(s,at);
+          else tick(s,at);
         }
         break;
       }
     }
     if(!changed)return snapshot(row,p,at,extra);
-    const saved=await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
-      .bind(JSON.stringify(s),at,code,row.version).run();
+    const update=db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=MAX(updated_at,?) WHERE code=? AND version=?")
+      .bind(JSON.stringify(s),at,code,row.version);
+    const storage=[];
+    const discard=isDrawing(s)&&oldMatch&&(s.phase==="waiting"||s.phase==="closed");
+    const renew=isDrawing(s)&&oldPhase==="playing"&&s.drawing&&s.drawing.step!==oldStep;
+    if(drawingWrite||discard||renew){
+      await setupDrawingStorage(db);
+      if(drawingWrite)await cleanupDrawings(db,at);
+      if(drawingWrite)storage.push(writeDrawing(db,code,s.match,row.version,drawingWrite,at));
+      if(discard||renew)storage.push(drawingMatchStorage(db,code,oldMatch,row.version,discard?null:at+DRAWING_TTL));
+    }
+    const saved=storage.length?(await db.batch([...storage,update])).at(-1):await update.run();
     if(saved.meta?.changes!==1)continue;
     row.version++;
     return snapshot(row,p,at,extra);
   }
   throw new GameError("The lobby is busy. Please try again.",409);
 }
-export async function multiplayerAction(db,input,at=Date.now()){
+export async function multiplayerAction(db,input,at=Date.now(),upload=null){
   try{
     await setupMultiplayer(db);
-    return json(await perform(db,input,at));
+    if(upload)requireThat(validDrawing(upload.bytes,upload.mime),"Invalid drawing image.");
+    return json(await perform(db,input,at,upload));
   }catch(error){
     if(error instanceof GameError||error instanceof MemeError)return json({error:error.message},error.status);
     throw error;
   }
 }
-export function allowedFrame(state,token,at=Date.now()){
+export function bearerToken(request) {
+  return request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{36})$/i)?.[1];
+}
+function authenticatedPlayer(state,token) {
+  return validToken(token) && state.players.find(p=>!p.left&&p.token===token);
+}
+export function allowedDrawing(state,id,at=Date.now(),credential) {
+  if(!validToken(id)||!isDrawing(state)||!state.drawing) return false;
+  const p=authenticatedPlayer(state,credential);
+  if(!p) return false;
+  if(state.phase==="finished"){
+    return drawingResults(state.drawing)?.some(chain=>chain.history.some(entry=>entry.kind==="draw"&&entry.value===id));
+  }
+  const task=state.phase==="playing"&&drawingTask(state.drawing,p.id);
+  return Boolean(task&&at<task.deadline&&(task.draft===id||(task.source.kind==="draw"&&task.source.value===id)));
+}
+export function allowedFrame(state,token,at=Date.now(),credential){
   if(!validToken(token)||!state.startsAt||!["playing","finished"].includes(state.phase))return null;
-  if(isDrawing(state))return null; // Drawing frames require a separate authenticated endpoint.
-  if(state.mode==="memeBattle")return state.sequence.find(frame=>frame.token===token)||null;
+  if(isDrawing(state)||state.mode==="memeBattle"){
+    const p=authenticatedPlayer(state,credential);
+    if(!p) return null;
+    if(state.mode==="memeBattle"){
+      if(state.phase==="playing"&&state.meme?.phase!=="review"&&at>=state.meme?.endsAt) return null;
+      return allowedMemeFrame(state,p,token)?state.sequence.find(frame=>frame.token===token)||null:null;
+    }
+    const task=drawingTask(state.drawing,p.id);
+    const visible=state.phase==="finished"
+      ? drawingResults(state.drawing)?.some(chain=>chain.frame.token===token)
+      : task&&at<task.deadline&&task.source.kind==="frame"&&task.source.value===token;
+    return visible?state.sequence.find(frame=>frame.token===token)||null:null;
+  }
   const index=state.mode==="speed"?state.index
     :Math.max(0,...state.players.map(p=>p.index));
   return state.sequence.slice(0,index+1+PREFETCH_COUNT).find(frame=>frame.token===token)||null;
