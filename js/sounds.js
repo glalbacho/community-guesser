@@ -5,7 +5,8 @@
     down: "assets/sounds/meowmeowbeenz_down.mp3"
   };
   let enabled = true, correctAnswers = false, wrongAnswers = false;
-  let context = null, source = null, generation = 0;
+  let volume = 0.5;
+  let context = null, gain = null, source = null, generation = 0;
   const buffers = new Map(), finishedSessions = new Set();
 
   function stop() {
@@ -33,7 +34,12 @@
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) return;
-      if (!context) context = new AudioContext();
+      if (!context) {
+        context = new AudioContext();
+        gain = context.createGain();
+        gain.gain.value = volume;
+        gain.connect(context.destination);
+      }
       // Resume inside a gesture, before the game/leaderboard request resolves.
       context.resume().catch(() => {});
       for (const kind of Object.keys(files)) load(kind).catch(() => {});
@@ -48,7 +54,7 @@
       if (!enabled || version !== generation || context.state !== "running") return;
       source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(context.destination);
+      source.connect(gain);
       source.start();
     } catch (_) { /* A missing/blocked sound must not affect the result. */ }
   }
@@ -59,6 +65,8 @@
       enabled = options.enabled;
       correctAnswers = options.correctAnswers;
       wrongAnswers = options.wrongAnswers;
+      if (Number.isFinite(options.volume)) volume = Math.max(0, Math.min(1, options.volume));
+      if (gain) gain.gain.value = volume;
       if (!enabled) stop();
     },
     answer(correct, {finalRankedAnswer = false} = {}) {

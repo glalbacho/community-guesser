@@ -86,6 +86,7 @@
   const optionTimelineSpeed = $("option-timeline-speed");
   const optionSounds = $("option-sounds"), optionSoundCorrect = $("option-sound-correct");
   const optionSoundWrong = $("option-sound-wrong");
+  const optionSoundVolume = $("option-sound-volume"), soundVolumeValue = $("sound-volume-value");
   const sounds = window.COMMUNITY_SOUNDS;
   const timelineDurations = {fast:300,normal:700,slow:1300};
   const answerReveal = $("answer-reveal"), answerRevealTitle = $("answer-reveal-title");
@@ -133,6 +134,7 @@
   let customFeatures = {four:false,numbers:false,three:false,reveal:false,distort:false,once:false,hideSolved:false,endTags:false};
   let showOnFocus = true, autoFocusInput = false, revealAfterGuess = false, timelineSpeed = "slow";
   let soundsEnabled = true, soundCorrect = false, soundWrong = false;
+  let soundVolume = 0.5;
   let fullEpisodeListOpened = false, inputWasFocusedOnPointerDown = false;
   try {
     const savedOptions = JSON.parse(localStorage.getItem(optionsKey) || "{}");
@@ -143,6 +145,7 @@
     if (typeof savedOptions.soundsEnabled === "boolean") soundsEnabled = savedOptions.soundsEnabled;
     if (typeof savedOptions.soundCorrect === "boolean") soundCorrect = savedOptions.soundCorrect;
     if (typeof savedOptions.soundWrong === "boolean") soundWrong = savedOptions.soundWrong;
+    if (Number.isFinite(savedOptions.soundVolume)) soundVolume = Math.max(0, Math.min(1, savedOptions.soundVolume));
     const savedCustom = JSON.parse(localStorage.getItem(customKey) || "{}");
     if (Number.isInteger(savedCustom.lives) && savedCustom.lives >= 1 && savedCustom.lives <= 10) customLives = savedCustom.lives;
     if (Array.isArray(savedCustom.seasons)) {
@@ -169,7 +172,14 @@
       optionSoundWrong.checked = soundWrong;
       optionSoundWrong.disabled = !soundsEnabled;
     }
-    sounds?.configure({enabled:soundsEnabled, correctAnswers:soundCorrect, wrongAnswers:soundWrong});
+    if (optionSoundVolume) {
+      const percent = String(Math.round(soundVolume * 100));
+      optionSoundVolume.value = percent;
+      optionSoundVolume.disabled = !soundsEnabled;
+      optionSoundVolume.setAttribute("aria-valuetext", percent + "%");
+      if (soundVolumeValue) soundVolumeValue.textContent = percent + "%";
+    }
+    sounds?.configure({enabled:soundsEnabled, correctAnswers:soundCorrect, wrongAnswers:soundWrong, volume:soundVolume});
   }
   updateSoundOptions();
   customLivesInput.value = String(customLives);
@@ -204,7 +214,7 @@
     customSummary.textContent = total + " episodes · " + customLivesInput.value + " lives · " + selectedFeatures.join(" + ");
   }
   function saveOptions() {
-    try { localStorage.setItem(optionsKey, JSON.stringify({showOnFocus, autoFocusInput, revealAfterGuess, timelineSpeed, soundsEnabled, soundCorrect, soundWrong})); } catch (_) {}
+    try { localStorage.setItem(optionsKey, JSON.stringify({showOnFocus, autoFocusInput, revealAfterGuess, timelineSpeed, soundsEnabled, soundCorrect, soundWrong, soundVolume})); } catch (_) {}
   }
   function saveCustom() {
     try { localStorage.setItem(customKey, JSON.stringify({lives:customLives, seasons:customSeasons, format:customFormat,features:{...customFeatures,noEndTags:customNoEndTags}})); } catch (_) {}
@@ -238,6 +248,11 @@
     });
   }
   optionsBack.addEventListener("click", () => navigateTo("game"));
+  optionSoundVolume?.addEventListener("input", () => {
+    soundVolume = Number(optionSoundVolume.value) / 100;
+    updateSoundOptions();
+    saveOptions();
+  });
   customLivesInput.addEventListener("input", () => {
     customLivesDisplay.textContent = customLivesInput.value;
     updateCustomSummary();

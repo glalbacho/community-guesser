@@ -7,18 +7,37 @@ const soundSource=readFileSync(new URL("../js/sounds.js",import.meta.url),"utf8"
 const gameSource=readFileSync(new URL("../js/game.js",import.meta.url),"utf8");
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function harness({storage=new Map(),decode}={}) {
-  const events={},played=[],stopped=[];
+  const events={},played=[],stopped=[],connections=[];
+  const gain={gain:{value:1},connect(target){connections.push(target);}};
   const context={state:"running",destination:{},resume:async()=>{},
+    createGain:()=>gain,
     decodeAudioData:decode|| (async bytes=>bytes),
-    createBufferSource(){return {connect(){},start(){played.push(this.buffer);},stop(){stopped.push(this.buffer);}};}};
+    createBufferSource(){return {connect(target){connections.push(target);},start(){played.push(this.buffer);},stop(){stopped.push(this.buffer);}};}};
   const sandbox={window:{AudioContext:function(){return context;}},
     document:{addEventListener(type,handler){events[type]=handler;}},
     localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     fetch:async path=>({ok:true,arrayBuffer:async()=>path})};
   vm.runInNewContext(soundSource,sandbox);
-  return {player:sandbox.window.COMMUNITY_SOUNDS,played,stopped,storage,
+  return {player:sandbox.window.COMMUNITY_SOUNDS,played,stopped,storage,gain,connections,context,
     unlock:()=>events.pointerdown({type:"pointerdown"})};
 }
+
+test("Volume starts at 50%, controls both sounds through gain, and updates during playback",async()=>{
+  const h=harness();h.unlock();
+  assert.equal(h.gain.gain.value,0.5);
+  h.player.finish(true,"volume-up");await flush();
+  assert.equal(h.connections[0],h.context.destination);
+  assert.equal(h.connections[1],h.gain);
+  h.player.configure({enabled:true,volume:0.2});
+  assert.equal(h.gain.gain.value,0.2);
+  h.player.finish(false,"volume-down");await flush();
+  assert.equal(h.connections[2],h.gain);
+  for(const [volume,expected] of [[0,0],[2,1],[-1,0],[NaN,0]]){
+    h.player.configure({enabled:true,volume});assert.equal(h.gain.gain.value,expected);
+  }
+  const saved=harness();saved.player.configure({enabled:true,volume:0.35});saved.unlock();
+  assert.equal(saved.gain.gain.value,0.35);
+});
 
 test("Default: no answer sounds; Up for Top 3 and Down otherwise, once per finished session",async()=>{
   const h=harness();h.unlock();
