@@ -19,20 +19,28 @@
       <p class="menu-intro" id="challenge-menu-intro">Choose how you want to play.</p>
       <nav id="challenge-main-list" class="challenge-list" aria-label="Choose a challenge">
         <button type="button" data-challenge="classic" class="challenge-link active"><span>Classic game</span><small>Easy · Normal · Hard · Impossible</small></button>
-        <button type="button" data-challenge="daily" class="challenge-link"><span>Daily Challenge</span><small>Five shared screenshots · resets daily</small></button>
-        <button type="button" data-challenge="communityle" class="challenge-link"><span>Communityle</span><small>Daily episode · 6 guesses · reveal the image</small></button>
+        <button type="button" id="open-daily-menu" class="challenge-link" aria-controls="daily-menu-list" aria-expanded="false"><span>Daily Challenges</span></button>
         <button type="button" data-challenge="one110" class="challenge-link"><span>One Life, 110</span><small>Every episode exactly once. One mistake ends it.</small></button>
-        <button type="button" data-challenge="endTags" class="challenge-link"><span>End Tags</span><small>Guess the episode from its closing scene</small></button>
         <button type="button" data-challenge="four" class="challenge-link"><span>Four Choices</span><small>Pick the episode out of four</small></button>
-        <button type="button" data-challenge="endTagPairs" class="challenge-link"><span>End Tag Match</span><small>Match four scenes to their end tags</small></button>
-        <button type="button" id="open-timeline-menu" class="challenge-link" aria-controls="timeline-menu-list"><span>Timeline Games</span><small>Choose a timeline challenge</small></button>
+        <button type="button" id="open-endtag-menu" class="challenge-link" aria-controls="endtag-menu-list" aria-expanded="false"><span>End Tag Related Games</span></button>
+        <button type="button" id="open-timeline-menu" class="challenge-link" aria-controls="timeline-menu-list" aria-expanded="false"><span>Timeline Games</span></button>
         <button type="button" data-challenge="progressive" class="challenge-link"><span>Progressive Reveal</span><small>Sharpen the picture · fewer hints, more points</small></button>
-        <button type="button" data-challenge="noEndTags" class="challenge-link"><span>No End Tags</span><small>Guess the episode from main scenes only</small></button>
         <div class="challenge-divider" role="separator"><span>MAKE IT YOUR OWN</span><small>Or build a game with your own rules.</small></div>
         <button type="button" data-challenge="custom" class="challenge-link custom-menu-link"><span>+ Custom Game</span><small>Choose seasons and 1–10 lives</small></button>
       </nav>
+      <nav id="daily-menu-list" class="challenge-list" aria-label="Choose a daily challenge" hidden>
+        <button type="button" id="daily-menu-back" class="challenge-link submenu-back"><span>← Back to Challenges</span></button>
+        <button type="button" data-challenge="daily" class="challenge-link"><span>Daily Community Guesser Challenge</span><small>Five shared screenshots · resets daily</small></button>
+        <button type="button" data-challenge="communityle" class="challenge-link"><span>Communityle</span><small>Daily episode · 6 guesses · reveal the image</small></button>
+      </nav>
+      <nav id="endtag-menu-list" class="challenge-list" aria-label="Choose an end tag game" hidden>
+        <button type="button" id="endtag-menu-back" class="challenge-link submenu-back"><span>← Back to Challenges</span></button>
+        <button type="button" data-challenge="endTags" class="challenge-link"><span>Only End Tag</span><small>Guess the episode from its closing scene</small></button>
+        <button type="button" data-challenge="noEndTags" class="challenge-link"><span>No End Tag</span><small>Guess the episode from main scenes only</small></button>
+        <button type="button" data-challenge="endTagPairs" class="challenge-link"><span>End Tag Match</span><small>Match four scenes to their end tags</small></button>
+      </nav>
       <nav id="timeline-menu-list" class="challenge-list" aria-label="Choose a timeline game" hidden>
-        <button type="button" id="timeline-menu-back" class="challenge-link timeline-menu-back"><span>← Back to Challenges</span></button>
+        <button type="button" id="timeline-menu-back" class="challenge-link submenu-back"><span>← Back to Challenges</span></button>
           <button type="button" data-challenge="timeline" class="challenge-link"><span>Timeline Challenge</span><small>Put three episodes in broadcast order</small></button>
           <button type="button" data-challenge="episodeTimeline" class="challenge-link"><span>Episode Timeline</span><small>Three scenes from one episode · beginning, middle, end</small></button>
           <button type="button" data-challenge="episodeGroups" class="challenge-link"><span>Mixed Episode Timeline</span><small>Group and order twelve scenes from three episodes</small></button>

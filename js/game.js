@@ -114,10 +114,10 @@
   const legacyHighScoreKey = "community-guesser-high-score";
   const challengeNames = {
     classic: "Classic game", progressive: "Progressive Reveal",
-    endTags: "End Tags", four: "Four Choices", timeline: "Timeline Challenge",
-    episodeTimeline: "Episode Timeline", endTagPairs:"End Tag Match", episodeGroups:"Mixed Episode Timeline", noEndTags:"No End Tags",
+    endTags: "Only End Tag", four: "Four Choices", timeline: "Timeline Challenge",
+    episodeTimeline: "Episode Timeline", endTagPairs:"End Tag Match", episodeGroups:"Mixed Episode Timeline", noEndTags:"No End Tag",
     one110: "One Life, 110",
-    daily: "Daily Challenge", custom: "Custom Game",
+    daily: "Daily Community Guesser Challenge", custom: "Custom Game",
     communityle: "Communityle"
   };
   const label = ep => ep.id + " " + ep.title;
@@ -982,22 +982,37 @@
   }
 
 
-  const mainChallengeList=$("challenge-main-list"),timelineMenuList=$("timeline-menu-list");
-  const timelineMenuOpen=$("open-timeline-menu"),timelineMenuBack=$("timeline-menu-back");
-  function showTimelineMenu(show,focus=true){
-    if(!mainChallengeList||!timelineMenuList)return;
-    mainChallengeList.hidden=show;
-    timelineMenuList.hidden=!show;
-    menu.classList.toggle("timeline-submenu",show);
-    $("challenge-menu-title").textContent=show?"Timeline Games":"Challenges";
-    $("challenge-menu-intro").textContent=show?"Choose a timeline challenge.":"Choose how you want to play.";
-    if(focus)(show?timelineMenuBack:timelineMenuOpen)?.focus();
+  const mainChallengeList=$("challenge-main-list");
+  const challengeSubmenus = {
+    daily:{title:"Daily Challenges",intro:"Choose a daily challenge.",modes:["daily","communityle"]},
+    endtag:{title:"End Tag Related Games",intro:"Choose an end tag game.",modes:["endTags","noEndTags","endTagPairs"]},
+    timeline:{title:"Timeline Games",intro:"Choose a timeline challenge.",modes:["timeline","episodeTimeline","episodeGroups"]}
+  };
+  let activeChallengeSubmenu=null;
+  for(const [name,group] of Object.entries(challengeSubmenus)){
+    group.list=$(name+"-menu-list");
+    group.open=$("open-"+name+"-menu");
+    group.back=$(name+"-menu-back");
+    group.open?.addEventListener("click",()=>showChallengeSubmenu(name));
+    group.back?.addEventListener("click",()=>showChallengeSubmenu(null));
+  }
+  function showChallengeSubmenu(name,focus=true){
+    const previous=challengeSubmenus[activeChallengeSubmenu];
+    const selected=challengeSubmenus[name];
+    activeChallengeSubmenu=selected?name:null;
+    mainChallengeList.hidden=!!selected;
+    for(const [key,group] of Object.entries(challengeSubmenus)){
+      group.list.hidden=key!==activeChallengeSubmenu;
+      group.open.setAttribute("aria-expanded",String(key===activeChallengeSubmenu));
+    }
+    menu.classList.toggle("challenge-submenu",!!selected);
+    $("challenge-menu-title").textContent=selected?.title||"Challenges";
+    $("challenge-menu-intro").textContent=selected?.intro||"Choose how you want to play.";
+    if(focus)(selected?.back||previous?.open)?.focus();
     if(typeof menu.scrollTo==="function")menu.scrollTo(0,0);
   }
-  timelineMenuOpen?.addEventListener("click",()=>showTimelineMenu(true));
-  timelineMenuBack?.addEventListener("click",()=>showTimelineMenu(false));
   function openMenu(open) {
-    if(open)showTimelineMenu(false,false);
+    if(open)showChallengeSubmenu(null,false);
     menu.classList.toggle("open", open);
     menu.setAttribute("aria-hidden", String(!open));
     menuToggle.setAttribute("aria-expanded", String(open));
@@ -1010,7 +1025,7 @@
   menuBackdrop.addEventListener("click", () => openMenu(false));
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && menu.classList.contains("open")) {
-      if(timelineMenuList&&!timelineMenuList.hidden)showTimelineMenu(false);
+      if(activeChallengeSubmenu)showChallengeSubmenu(null);
       else openMenu(false);
     }
   });
@@ -1498,7 +1513,8 @@
     feedback.classList.remove("is-wrong","is-correct");
   }
   function menuPickerMark() {
-    timelineMenuOpen?.classList.toggle("active",["timeline","episodeTimeline","episodeGroups"].includes(challenge));
+    for(const group of Object.values(challengeSubmenus))
+      group.open?.classList.toggle("active",group.modes.includes(challenge));
     challengeLinks.forEach(b => {
       const active = b.getAttribute("data-challenge") === challenge;
 

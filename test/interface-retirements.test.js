@@ -72,13 +72,18 @@ test("Communityle branding has no hyphen while the existing game route and IDs s
   assert.match(game,/#\/communityle/);
 });
 
-test("Timeline menu is a separate navigation panel, not an expandable list",()=>{
-  assert.match(html,/id="open-timeline-menu"/);
-  assert.match(html,/id="timeline-menu-list"[^>]*hidden/);
-  assert.match(html,/id="timeline-menu-back"/);
+test("Daily, End Tag and Timeline categories each have a separate navigation panel",()=>{
+  for(const category of ["daily","endtag","timeline"]){
+    assert.ok(html.includes('id="open-'+category+'-menu"'));
+    assert.match(html,new RegExp('id="'+category+'-menu-list"[^>]*hidden'));
+    assert.ok(html.includes('id="'+category+'-menu-back"'));
+  }
   assert.doesNotMatch(html,/<details class="timeline-menu"/);
-  assert.match(game,/mainChallengeList\.hidden=show/);
-  assert.match(game,/timelineMenuList\.hidden=!show/);
+  const main=html.match(/<nav id="challenge-main-list"[\s\S]*?<\/nav>/)[0];
+  const labels=[...main.matchAll(/<button[^>]*><span>([^<]+)<\/span>/g)].map(m=>m[1]);
+  assert.deepEqual(labels,["Classic game","Daily Challenges","One Life, 110","Four Choices","End Tag Related Games","Timeline Games","Progressive Reveal","+ Custom Game"]);
+  assert.match(game,/mainChallengeList\.hidden=!!selected/);
+  assert.match(game,/group\.list\.hidden=key!==activeChallengeSubmenu/);
 });
 test("Grouping uses real pointer-driven card movement and captured drop targets",()=>{
   const grouping=game.slice(game.indexOf("function renderGrouping"),game.indexOf("function renderTimeline"));
