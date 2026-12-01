@@ -21,8 +21,16 @@
       episode.appendChild(option);
     }
 
+    const pipette=$("pipette"), color=$("color");
+    let revealKey="", picking=false;
+    function pickMode(value){picking=value;pipette.setAttribute("aria-pressed",String(value));sourceImage.classList.toggle("mp-picking",value);}
+    function selectColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return; color.value=value;color.style.borderColor=value;editor?.setColor(value);eraser.setAttribute("aria-pressed","false");}
+    for(const value of ["#000000","#ffffff","#808080","#e53935","#ff9800","#fdd835","#43a047","#00acc1","#1e88e5","#673ab7","#ec407a","#795548","#f5c69c","#263238"]){const b=document.createElement("button");b.type="button";b.className="mp-swatch";b.style.backgroundColor=value;b.title=value;b.setAttribute("aria-label",value);b.addEventListener("click",()=>selectColor(value));$("palette").append(b);}
+    pipette.addEventListener("click",()=>pickMode(!picking));
+    sourceImage.addEventListener("pointerdown",e=>{if(!picking||tools.disabled||!sourceImage.naturalWidth)return;e.preventDefault();const r=sourceImage.getBoundingClientRect(),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,scale=Math.min(r.width/w,r.height/h),x=Math.floor((e.clientX-r.left-(r.width-w*scale)/2)/scale),y=Math.floor((e.clientY-r.top-(r.height-h*scale)/2)/scale);if(x<0||y<0||x>=w||y>=h)return;try{const c=document.createElement("canvas");c.width=c.height=1;const ctx=c.getContext("2d");ctx.drawImage(sourceImage,x,y,1,1,0,0,1,1);const rgb=ctx.getImageData(0,0,1,1).data;selectColor("#"+Array.from(rgb.slice(0,3),v=>v.toString(16).padStart(2,"0")).join(""));pickMode(false);}catch(_){error="Could not sample this image.";}});
     function change() { revision++; error = ""; }
     function clear() {
+      revealKey="";pickMode(false);
       key = ""; data = task = null;
       cache.clear();
       editor?.reset();
@@ -81,6 +89,7 @@
     }
 
     function startTask() {
+      pickMode(false);
       form.hidden = false;
       retry.hidden = true;
       revision = saved = lastSave = 0;
@@ -93,7 +102,7 @@
       episode.value = task.kind === "guess" ? task.draft || "" : "";
       if (task.kind === "draw") {
         editor ??= window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: change});
-        editor.reset();
+        editor.reset();selectColor(color.value);
         if (task.draft) restore(task.draft);
       }
       showSource(task.source);
@@ -101,12 +110,17 @@
 
     function renderResults(chains, players) {
       gallery.replaceChildren();
+      const telephone=data.room.mode==="telephone";
+      let remaining=telephone?data.drawing.reveal??1:Infinity;
+      gallery.classList.toggle("mp-telephone-chat",telephone);
       chains.forEach((chain, i) => {
-        const details = document.createElement("details"), summary = document.createElement("summary");
+        if(remaining<=0)return;
+        const details = document.createElement(telephone?"section":"details"), summary = document.createElement(telephone?"h4":"summary");
         const list = document.createElement("ol"), images = [];
-        summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain · " + episodeLabel(chain.episode);
+        summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain" + (telephone?"":" · " + episodeLabel(chain.episode));
         details.append(summary, list);
         function add(label, image, text) {
+          if(remaining--<=0)return;
           const item = document.createElement("li"), figure = document.createElement("figure");
           const caption = document.createElement("figcaption");
           caption.textContent = label;
@@ -157,11 +171,16 @@
         const load = () => { if (details.open) images.forEach(loadImage => loadImage()); };
         details.addEventListener("toggle", load);
         gallery.appendChild(details);
-        if (i === 0) {
+        if(telephone){images.forEach(loadImage=>loadImage());}
+        else if (i === 0) {
           details.open = true;
           load();
         }
       });
+      if(telephone&&data.drawing.reveal<chains.reduce((n,c)=>n+1+c.history.length,0)){
+        const button=document.createElement("button");button.type="button";button.className="mp-button";button.textContent=data.room.host===data.me.id?"Reveal next contribution":"Waiting for host to reveal…";button.disabled=data.room.host!==data.me.id;
+        button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match});}catch(e){button.textContent=e.message;button.disabled=false;}});gallery.append(button);
+      }
     }
 
     function render(next, working) {
@@ -181,9 +200,10 @@
         else {
           form.hidden = true;
           editor?.setEnabled(false);
-          renderResults(next.drawing.results || [], next.room.players);
+          revealKey="";
         }
       }
+      if(!task){const rk=current+":"+next.drawing.reveal+":"+next.room.host;if(rk!==revealKey){revealKey=rk;renderResults(next.drawing.results||[],next.room.players);}}
       gallery.hidden = !!task;
       $("phase").textContent = task ? (task.step + 1) + " · " + titles[task.kind] : "Drawing chains";
       tick();
@@ -227,6 +247,7 @@
       const editable = isActive() && !task.submitted && left > 0 && !restoring && !sending && !submitPending;
       $("clock").textContent = Math.max(0, Math.ceil(left / 1000)) + "s";
       tools.disabled = description.disabled = episode.disabled = !editable;
+      pipette.disabled=!editable||sourceImage.hidden;if(pipette.disabled&&picking)pickMode(false);
       editor?.setEnabled(editable && task.kind === "draw");
       const hasAnswer = task.kind === "draw" ? revision > 0 || !!task.draft
         : task.kind === "describe" ? !!description.value.trim() : !!episode.value;
@@ -261,8 +282,7 @@
     description.addEventListener("input", change);
     episode.addEventListener("change", change);
     $("color").addEventListener("input", event => {
-      editor.setColor(event.target.value);
-      eraser.setAttribute("aria-pressed", "false");
+      selectColor(event.target.value);
     });
     $("size").addEventListener("input", event => editor.setSize(Number(event.target.value)));
     eraser.addEventListener("click", () => {
