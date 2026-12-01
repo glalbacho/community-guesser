@@ -154,7 +154,10 @@
             if(button.disabled||data.room.host!==data.me.id)return;
             const current=key, count=data.drawing.reveals?.[i]??0;
             button.disabled=true;
-            try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed:count});}
+            try{
+              await send("drawing-reveal",{match:data.room.match,chain:i,revealed:count});
+              if(key===current&&(data.drawing.reveals?.[i]??0)>count)list.lastElementChild?.scrollIntoView({block:"nearest",behavior:"smooth"});
+            }
             catch(e){if(key===current){button.textContent=e.message;button.disabled=false;}}
           });
         }
