@@ -293,3 +293,21 @@ test("Larger points goals keep the five-image buffer across the original 110-ima
     if(i<148)assert.equal(response.prefetch.length,5);
   }
 });
+
+test("Speed clears wrong-answer locks when another player wins or the round times out",async()=>{
+  for(const timeout of [false,true]){
+    const {db,host,guest,at}=await playing();
+    const s=await hidden(db,host.code,at),first=s.sequence[0];
+    const t=timeout?at+24900:at+100;
+    const wrong=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:s.sequence[1].episode},t);
+    assert.equal(wrong.me.cooldownUntil,t+3000);
+    const nextAt=timeout?at+25000:t+100;
+    if(timeout)await call(db,{...guest,action:"state"},nextAt);
+    else await call(db,{...guest,action:"guess",match:s.match,round:first.token,guess:first.episode},nextAt);
+    const next=await call(db,{...host,action:"state"},nextAt+500);
+    assert.equal(next.me.cooldownUntil,0);
+    assert.equal(next.round.number,2);
+    const answer=await call(db,{...host,action:"guess",match:s.match,round:next.round.token,guess:s.sequence[1].episode},nextAt+501);
+    assert.equal(answer.outcome.correct,true);
+  }
+});
