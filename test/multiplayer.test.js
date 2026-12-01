@@ -320,11 +320,12 @@ test("Speed defaults to fixed rounds and reports only completed rounds in order"
   const s=await hidden(db,host.code,at);
   const first=s.sequence[0],second=s.sequence[1];
   const won=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:first.episode},at);
-  assert.deepEqual(won.room.speedHistory,[{number:1,episode:first.episode,winner:won.me.id,winnerName:"Host"}]);
+  assert.deepEqual(won.room.speedHistory,[{number:1,episode:first.episode,winner:won.me.id,winnerName:"Host",frame:{token:first.token,image:"/api/multiplayer/frame/"+host.code+"/"+first.token,number:1}}]);
   const guestView=await call(db,{...guest,action:"state"},at+500);
   assert.deepEqual(guestView.room.speedHistory,won.room.speedHistory);
   assert.ok(!JSON.stringify(guestView).includes(second.episode));
   const timeout=await call(db,{...guest,action:"state"},at+25500);
-  assert.deepEqual(timeout.room.speedHistory[1],{number:2,episode:second.episode,winner:null,winnerName:null});
+  assert.deepEqual(timeout.room.speedHistory[1],{number:2,episode:second.episode,winner:null,winnerName:null,frame:{token:second.token,image:"/api/multiplayer/frame/"+host.code+"/"+second.token,number:2}});
   assert.equal(timeout.room.speedHistory.length,2);
+  assert.equal(allowedFrame(await hidden(db,host.code,at+25500),first.token,at+25500)?.frame,first.frame);
 });
