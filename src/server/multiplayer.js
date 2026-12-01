@@ -174,7 +174,7 @@ function snapshot(row,p,at,extra={}){
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
       online:online(p,at),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:s.mode==="speed"?s.last||null:null,
-    ...(s.mode==="speed"?{speedHistory:s.speedHistory||[]}:{} )},
+    ...(s.mode==="speed"?{speedHistory:(s.speedHistory||[]).map(entry=>({...entry,frame:roundAt(s,entry.number-1)}))}:{} )},
     me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index):null,
     prefetch:running&&s.mode!=="memeBattle"&&!isDrawing(s)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
