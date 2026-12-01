@@ -51,11 +51,11 @@
 
 
     const pipette=$("pipette"), color=$("color"), fill=$("fill");
-    function fillMode(value){fill.setAttribute("aria-pressed",String(value));editor?.setFill(value);canvas.classList.toggle("mp-filling",value);if(value)eraser.setAttribute("aria-pressed","false");}
+    function fillMode(value){fill.setAttribute("aria-pressed",String(value));editor?.setFill(value);canvas.classList.toggle("mp-filling",value);if(value){eraser.setAttribute("aria-pressed","false");canvas.classList.toggle("mp-erasing",false);}}
     fill.addEventListener("click",()=>{pickMode(false);fillMode(fill.getAttribute("aria-pressed")!=="true");});
     let revealKey="", picking=false;
     function pickMode(value){picking=value;pipette.setAttribute("aria-pressed",String(value));sourceImage.classList.toggle("mp-picking",value);}
-    function selectColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return; color.value=value;color.style.borderColor=value;editor?.setColor(value);eraser.setAttribute("aria-pressed","false");}
+    function selectColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return; color.value=value;color.style.borderColor=value;editor?.setColor(value);eraser.setAttribute("aria-pressed","false");canvas.classList.toggle("mp-erasing",false);}
     for(const value of ["#000000","#ffffff","#808080","#e53935","#ff9800","#fdd835","#43a047","#00acc1","#1e88e5","#673ab7","#ec407a","#795548","#f5c69c","#263238"]){const b=document.createElement("button");b.type="button";b.className="mp-swatch";b.style.backgroundColor=value;b.title=value;b.setAttribute("aria-label",value);b.addEventListener("click",()=>selectColor(value));$("palette").append(b);}
     pipette.addEventListener("click",()=>pickMode(!picking));
     sourceImage.addEventListener("pointerdown",e=>{if(!picking||tools.disabled||!sourceImage.naturalWidth)return;e.preventDefault();const r=sourceImage.getBoundingClientRect(),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,scale=Math.min(r.width/w,r.height/h),x=Math.floor((e.clientX-r.left-(r.width-w*scale)/2)/scale),y=Math.floor((e.clientY-r.top-(r.height-h*scale)/2)/scale);if(x<0||y<0||x>=w||y>=h)return;try{const c=document.createElement("canvas");c.width=c.height=1;const ctx=c.getContext("2d");ctx.drawImage(sourceImage,x,y,1,1,0,0,1,1);const rgb=ctx.getImageData(0,0,1,1).data;selectColor("#"+Array.from(rgb.slice(0,3),v=>v.toString(16).padStart(2,"0")).join(""));pickMode(false);}catch(_){error="Could not sample this image.";}});
@@ -303,6 +303,7 @@
       if(enabled){fillMode(false);pickMode(false);}
       eraser.setAttribute("aria-pressed", String(enabled));
       editor.setEraser(enabled);
+      canvas.classList.toggle("mp-erasing",enabled);
     });
     $("undo").addEventListener("click", () => editor.undo());
     $("clear").addEventListener("click", () => editor.clear());
