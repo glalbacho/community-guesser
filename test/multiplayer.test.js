@@ -243,11 +243,11 @@ test("Lobby settings are validated, shared with guests, and keep existing defaul
   await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
     .bind(JSON.stringify(state),BASE,host.code,row.version).run();
   const old=await call(db,{...host,action:"state"});
-  assert.deepEqual(old.room.settings,{winCondition:"points",targetScore:10,rounds:10,duration:90,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,drawingRounds:3,drawingTime:60,decreasingTime:false});
+  assert.deepEqual(old.room.settings,{winCondition:"rounds",targetScore:10,rounds:10,duration:90,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,drawingRounds:3,drawingTime:60,decreasingTime:false});
 });
 
 test("A custom Speed points goal ends exactly when that goal is reached",async()=>{
-  const {db,host,at}=await playing("speed",{targetScore:3});
+  const {db,host,at}=await playing("speed",{winCondition:"points",targetScore:3});
   for(let i=0;i<3;i++){
     const s=await hidden(db,host.code,at+i*600),frame=s.sequence[s.index];
     const response=await call(db,{...host,action:"guess",match:s.match,round:frame.token,guess:frame.episode},at+i*600);
@@ -283,7 +283,7 @@ test("Time Attack uses the configured duration and ignores later answers",async(
 });
 
 test("Larger points goals keep the five-image buffer across the original 110-image sequence",async()=>{
-  const {db,host,guest,at}=await playing("speed",{targetScore:75});
+  const {db,host,guest,at}=await playing("speed",{winCondition:"points",targetScore:75});
   for(let i=0;i<149;i++){
     const time=at+i*600,s=await hidden(db,host.code,time),frame=s.sequence[s.index];
     assert.ok(frame);
@@ -310,4 +310,21 @@ test("Speed clears wrong-answer locks when another player wins or the round time
     const answer=await call(db,{...host,action:"guess",match:s.match,round:next.round.token,guess:s.sequence[1].episode},nextAt+501);
     assert.equal(answer.outcome.correct,true);
   }
+});
+
+test("Speed defaults to fixed rounds and reports only completed rounds in order",async()=>{
+  const {db,host,guest,at,started}=await playing();
+  assert.equal(started.room.settings.winCondition,"rounds");
+  assert.equal(started.room.settings.rounds,10);
+  assert.deepEqual(started.room.speedHistory,[]);
+  const s=await hidden(db,host.code,at);
+  const first=s.sequence[0],second=s.sequence[1];
+  const won=await call(db,{...host,action:"guess",match:s.match,round:first.token,guess:first.episode},at);
+  assert.deepEqual(won.room.speedHistory,[{number:1,episode:first.episode,winner:won.me.id,winnerName:"Host"}]);
+  const guestView=await call(db,{...guest,action:"state"},at+500);
+  assert.deepEqual(guestView.room.speedHistory,won.room.speedHistory);
+  assert.ok(!JSON.stringify(guestView).includes(second.episode));
+  const timeout=await call(db,{...guest,action:"state"},at+25500);
+  assert.deepEqual(timeout.room.speedHistory[1],{number:2,episode:second.episode,winner:null,winnerName:null});
+  assert.equal(timeout.room.speedHistory.length,2);
 });
