@@ -140,85 +140,54 @@
     }
 
     function renderResults(chains, players) {
-      gallery.replaceChildren();
-      const telephone=true;
       gallery.classList.add("mp-telephone-chat");
-      chains.forEach((chain, i) => {
+      const host=data.room.host===data.me.id;
+      chains.forEach((chain,i)=>{
         const revealed=data.drawing.reveals?.[i]??0;
-        let remaining=1+revealed;
-        const details = document.createElement(telephone?"div":"details"), summary = document.createElement(telephone?"h4":"summary");
-        const list = document.createElement("ol"), images = [];
-        summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain" + (telephone?"":" · " + episodeLabel(chain.episode));
-        details.className="mp-chain-chat";
-        details.append(summary, list);
-        function add(label, image, text) {
-          if(remaining--<=0)return;
-          const item = document.createElement("li"), figure = document.createElement("figure");
-          const caption = document.createElement("figcaption");
-          caption.textContent = label;
-          figure.appendChild(caption);
-          if (image) {
-            const img = document.createElement("img"), retry = document.createElement("button");
-            img.alt = label;
-            retry.type = "button";
-            retry.className = "mp-button secondary";
-            retry.textContent = "Retry image";
-            retry.hidden = true;
-            const current = key;
-            let ready = false;
-            async function load() {
-              if (ready) return;
-              retry.hidden = true;
-              try {
-                const url = await cache.load(image);
-                if (key !== current) return;
-                img.src = url;
-                ready = true;
-              } catch (_) {
-                if (key === current) retry.hidden = false;
-              }
+        let chat=gallery.children[i];
+        if(!chat){
+          chat=document.createElement("div");chat.className="mp-chain-chat";
+          const heading=document.createElement("h4"),list=document.createElement("ol"),button=document.createElement("button");
+          button.type="button";button.className="mp-button mp-chain-reveal";
+          chat.append(heading,list,button);gallery.append(chat);
+          button.addEventListener("click",async()=>{
+            if(button.disabled||data.room.host!==data.me.id)return;
+            const current=key, count=data.drawing.reveals?.[i]??0;
+            button.disabled=true;
+            try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed:count});}
+            catch(e){if(key===current){button.textContent=e.message;button.disabled=false;}}
+          });
+        }
+        const [heading,list,button]=chat.children;
+        heading.textContent=teamLabel(chain.history[0]?.author,players)+"’s chain";
+        function add(label,image,text){
+          const item=document.createElement("li"),figure=document.createElement("figure"),caption=document.createElement("figcaption");
+          caption.textContent=label;figure.append(caption);
+          if(image){
+            const img=document.createElement("img"),retry=document.createElement("button");
+            img.alt=label;retry.type="button";retry.className="mp-button secondary";retry.textContent="Retry image";retry.hidden=true;
+            const current=key;
+            async function load(){
+              retry.hidden=true;
+              try{const url=await cache.load(image);if(key===current)img.src=url;}
+              catch(_){if(key===current)retry.hidden=false;}
             }
-            retry.addEventListener("click", load);
-            figure.append(img, retry);
-            images.push(load);
-          } else {
-            const value = document.createElement("p");
-            value.textContent = text || "No submission";
-            figure.appendChild(value);
+            retry.addEventListener("click",load);figure.append(img,retry);load();
+          }else{
+            const value=document.createElement("p");value.textContent=text||"No submission";figure.append(value);
           }
-          item.appendChild(figure);
-          list.appendChild(item);
+          item.append(figure);list.append(item);
         }
-        add("Original screenshot", chain.frame);
-        chain.history.forEach((entry, step) => {
-          const author = teamLabel(entry.author, players);
-          if (entry.kind === "guess") {
-            const answer = entry.value && episodeLabel(entry.value) + (entry.correct ? " · Correct" : " · Incorrect");
-            add(author + "’s guess", null, answer);
-          } else {
-            const label = (step + 1) + ". " + author + (entry.kind === "draw" ? " drew" : " described");
-            add(label, entry.image, entry.value);
-          }
-        });
-        const load = () => { if (details.open) images.forEach(loadImage => loadImage()); };
-        details.addEventListener("toggle", load);
-        gallery.appendChild(details);
-        if(telephone){
-          images.forEach(loadImage=>loadImage());
-          const button=document.createElement("button");button.type="button";button.className="mp-button mp-chain-reveal";
-          const complete=revealed>=chain.history.length,host=data.room.host===data.me.id;
-          button.textContent=complete?"Chain complete":host?"Reveal next contribution ("+(revealed+1)+"/"+chain.history.length+")":"Waiting for host to reveal ("+revealed+"/"+chain.history.length+")";
-          button.disabled=complete||!host;
-          button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed});}catch(e){button.textContent=e.message;button.disabled=false;}});
-          details.insertBefore(button,list);
-          if(!complete&&host){const nextButton=button.cloneNode(true);nextButton.addEventListener("click",()=>button.click());details.append(nextButton);}
+        if(!list.children.length)add("Original screenshot",chain.frame);
+        for(let step=list.children.length-1;step<Math.min(revealed,chain.history.length);step++){
+          const entry=chain.history[step],author=teamLabel(entry.author,players);
+          if(entry.kind==="guess")add(author+"’s guess",null,entry.value&&episodeLabel(entry.value)+(entry.correct?" · Correct":" · Incorrect"));
+          else add((step+1)+". "+author+(entry.kind==="draw"?" drew":" described"),entry.image,entry.value);
         }
-        else if (i === 0) {
-          details.open = true;
-          load();
-        }
+        const complete=revealed>=chain.history.length;
+        button.textContent=complete?"Chain complete":host?"Reveal next contribution ("+(revealed+1)+"/"+chain.history.length+")":"Waiting for host to reveal ("+revealed+"/"+chain.history.length+")";
+        button.disabled=complete||!host;
       });
-
     }
 
     function render(next, working) {
@@ -238,7 +207,7 @@
         else {
           form.hidden = true;
           editor?.setEnabled(false);
-          revealKey="";
+          revealKey="";gallery.replaceChildren();
         }
       }
       if(!task){const rk=current+":"+JSON.stringify(next.drawing.reveals)+":"+next.room.host;if(rk!==revealKey){revealKey=rk;renderResults(next.drawing.results||[],next.room.players);}}
