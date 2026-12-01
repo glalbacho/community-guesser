@@ -20,7 +20,7 @@ class GameError extends Error {
 function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
 function settingsFrom(input={}){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
-  const settings={winCondition:input.winCondition??"points",targetScore:input.targetScore??10,
+  const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,memeRounds:input.memeRounds??3,
     captionTime:input.captionTime??90,memeFrames:input.memeFrames??1,sameMemeFrames:input.sameMemeFrames??false,drawingRounds:input.drawingRounds??3,drawingTime:input.drawingTime??60,decreasingTime:input.decreasingTime===true};
   requireThat(["points","rounds"].includes(settings.winCondition),"Choose a points goal or a round limit.");
@@ -79,6 +79,10 @@ function finish(s,at){
   const best=players.length?Math.max(...players.map(p=>p.score)):0;
   s.winners=s.mode==="copyFrame"||s.mode==="telephone"?[]:players.filter(p=>p.score===best).map(p=>p.id);
 }
+function completeSpeedRound(s,winner){
+  const frame=s.sequence[s.index];
+  (s.speedHistory??=[]).push({number:s.index+1,episode:frame.episode,winner:winner?.id??null,winnerName:winner?.name??null});
+}
 function tick(s,at){
   let changed=false;
   const host=s.players.find(p=>p.id===s.host);
@@ -101,6 +105,7 @@ function tick(s,at){
   if(at>=s.endsAt){finish(s,at);return true;}
   if(s.mode==="memeBattle")return tickMeme(s,at,finish)||changed;
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
+    completeSpeedRound(s,null);
     s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
     s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
     for(const member of s.players)member.cooldownUntil=0;
@@ -115,7 +120,7 @@ function start(s,at){
   for(const p of s.players){
     p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
   }
-  s.settings=settingsFor(s);
+  s.settings=settingsFor(s);s.speedHistory=[];
   s.phase="playing";s.match=crypto.randomUUID();s.sequence=s.mode==="memeBattle"?[]:sequence();
   if(isDrawing(s)){
     s.sequence=s.sequence.slice(0,ready.length);s.startsAt=at;s.endsAt=at+3600000;s.winners=[];s.last=null;
@@ -168,7 +173,8 @@ function snapshot(row,p,at,extra={}){
     nextAt:s.nextAt||null,roundEndsAt:s.mode==="speed"?s.roundEndsAt||null:null,
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
       online:online(p,at),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
-    winners:s.winners||[],last:s.mode==="speed"?s.last||null:null},
+    winners:s.winners||[],last:s.mode==="speed"?s.last||null:null,
+    ...(s.mode==="speed"?{speedHistory:s.speedHistory||[]}:{} )},
     me:{id:p.id,cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index):null,
     prefetch:running&&s.mode!=="memeBattle"&&!isDrawing(s)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
@@ -266,7 +272,7 @@ async function perform(db,input,at,upload){
         hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
         s.players=s.players.filter(p=>!p.left);
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
-        s.phase="waiting";s.sequence=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
+        s.phase="waiting";s.sequence=[];s.speedHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
       case "guess":case "skip":{
         requireThat(s.mode!=="memeBattle"&&!isDrawing(s),"Use the editor in this mode.");
@@ -286,9 +292,10 @@ async function perform(db,input,at,upload){
         if(correct)p.score++;
         else p.cooldownUntil=at+3000;
         if(s.mode==="speed"&&correct){
+          completeSpeedRound(s,p);
           s.last={answer,winner:p.id,until:at+SPEED_REVEAL_MS};
           s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
-    for(const member of s.players)member.cooldownUntil=0;
+          for(const member of s.players)member.cooldownUntil=0;
           if(speedFinished(s))finish(s,at);else ensureBuffer(s);
         }else if(s.mode==="timeAttack"){
           extra.outcome.answer=answer;
