@@ -103,6 +103,7 @@ function tick(s,at){
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
     s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
     s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
+    for(const member of s.players)member.cooldownUntil=0;
     if(speedFinished(s))finish(s,at);else ensureBuffer(s);
     return true;
   }
@@ -252,7 +253,7 @@ async function perform(db,input,at,upload){
         if(isDrawing(s))await setupDrawingStorage(db);
         changed=true;break;
       case "drawing-reveal":
-        hostOnly();requireThat(s.phase==="finished"&&isDrawing(s)&&s.drawing&&input.match===s.match,"Presentation unavailable.",409);
+        requireThat(s.phase==="finished"&&isDrawing(s)&&s.drawing&&input.match===s.match,"Presentation unavailable.",409);
         {const i=input.chain;requireThat(Number.isInteger(i)&&i>=0&&i<s.drawing.chains.length,"Invalid chain.");
           const reveals=s.drawing.reveals??=s.drawing.chains.map(()=>0);
           const count=reveals[i];requireThat(input.revealed===count,"This contribution has already been revealed.",409);
@@ -287,6 +288,7 @@ async function perform(db,input,at,upload){
         if(s.mode==="speed"&&correct){
           s.last={answer,winner:p.id,until:at+SPEED_REVEAL_MS};
           s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
+    for(const member of s.players)member.cooldownUntil=0;
           if(speedFinished(s))finish(s,at);else ensureBuffer(s);
         }else if(s.mode==="timeAttack"){
           extra.outcome.answer=answer;
