@@ -60,3 +60,17 @@
 .mp-drawing-results li{min-width:0}
 .mp-drawing-results .mp-button{margin-top:8px}
 @media(max-width:650px){.mp-drawing-work{grid-template-columns:1fr;gap:12px}.mp-drawing-work img{max-height:155px}.mp-drawing-results ol{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}}
+
+/* Drawing beta: larger work surface and consistent color controls. */
+.multiplayer-view:has(#mp-drawing-game:not([hidden])){width:min(1500px,calc(100% - 24px))}
+.mp-drawing-work{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.mp-drawing-palette{display:flex;flex-wrap:wrap;gap:5px;max-width:360px}
+.mp-drawing-tools .mp-swatch{width:32px;height:32px;border:2px solid #aeb8c7;border-radius:5px;cursor:pointer;padding:0}
+.multiplayer-view #mp-drawing-color{width:100px;padding:8px;font-family:monospace}
+#mp-drawing-source-image.mp-picking{cursor:crosshair;outline:2px solid #accdf7;touch-action:none}
+.mp-telephone-chat{max-width:760px;margin:0 auto}
+.mp-telephone-chat ol{display:flex;flex-direction:column;gap:16px}
+.mp-telephone-chat li{background:#222b38;border:1px solid #58677b;border-radius:12px;padding:14px;max-width:85%;align-self:flex-start;width:min(100%,560px);box-sizing:border-box}
+.mp-telephone-chat li:nth-child(even){align-self:flex-end;background:#344864}
+.mp-telephone-chat section{margin-bottom:24px}
+@media(max-width:750px){.mp-drawing-work{grid-template-columns:1fr}.mp-drawing-work img{max-height:28vh}.mp-telephone-chat li{max-width:95%}}
