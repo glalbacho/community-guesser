@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  window.COMMUNITY_DRAWING_UI = ({cache, episodes, now, send, isActive}) => {
+  window.COMMUNITY_DRAWING_UI = ({cache, episodes, matchEpisodes, now, send, isActive}) => {
     const $ = id => document.getElementById("mp-drawing-" + id);
     const panel = $("game"), form = $("form"), gallery = $("results");
     const sourceImage = $("source-image"), sourceText = $("source-text"), retry = $("retry");
@@ -14,12 +14,41 @@
     let data, task, editor, key = "", busy = false, saving = false, sending = false, restoring = false;
     let revision = 0, saved = 0, lastSave = 0, error = "", sourceFailed = false, submitPending = false;
 
-    for (const ep of episodes) {
-      const option = document.createElement("option");
-      option.value = ep.id;
-      option.textContent = ep.title + " (" + ep.id + ")";
-      episode.appendChild(option);
+    const suggestions=$("suggestions");
+    let selectedEpisode=null, visibleEpisodes=[], highlighted=-1;
+    const episodeText=ep=>ep.id+" "+ep.title;
+    function closeSuggestions(){
+      suggestions.replaceChildren();suggestions.hidden=true;highlighted=-1;
+      episode.setAttribute("aria-expanded","false");episode.removeAttribute("aria-activedescendant");
     }
+    function resolvedEpisode(){
+      if(selectedEpisode)return selectedEpisode.id;
+      const found=matchEpisodes(episode.value);
+      return found.length===1?found[0].id:"";
+    }
+    function chooseEpisode(ep){
+      selectedEpisode=ep;episode.value=episodeText(ep);closeSuggestions();change();tick();episode.focus();
+    }
+    function showSuggestions(){
+      closeSuggestions();visibleEpisodes=matchEpisodes(episode.value);
+      visibleEpisodes.forEach((ep,i)=>{
+        const b=document.createElement("button");b.type="button";b.id="mp-drawing-option-"+i;b.role="option";b.tabIndex=-1;b.textContent=episodeText(ep);
+        b.addEventListener("pointerdown",e=>e.preventDefault());b.addEventListener("click",()=>chooseEpisode(ep));suggestions.append(b);
+      });
+      suggestions.hidden=!visibleEpisodes.length;episode.setAttribute("aria-expanded",String(!suggestions.hidden));
+    }
+    episode.addEventListener("input",()=>{selectedEpisode=null;change();showSuggestions();tick();});
+    episode.addEventListener("keydown",e=>{
+      if(e.key==="Escape"){closeSuggestions();return;}
+      if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+        e.preventDefault();if(suggestions.hidden)showSuggestions();if(!visibleEpisodes.length)return;
+        highlighted=(highlighted<0?(e.key==="ArrowDown"?0:visibleEpisodes.length-1):highlighted+(e.key==="ArrowDown"?1:-1)+visibleEpisodes.length)%visibleEpisodes.length;
+        Array.from(suggestions.children).forEach((b,i)=>{b.classList.toggle("active",i===highlighted);b.setAttribute("aria-selected",String(i===highlighted));});
+        const item=suggestions.children[highlighted];episode.setAttribute("aria-activedescendant",item.id);item.scrollIntoView({block:"nearest"});
+      }else if(e.key==="Enter"&&!suggestions.hidden&&highlighted>=0){e.preventDefault();chooseEpisode(visibleEpisodes[highlighted]);}
+    });
+    document.addEventListener("pointerdown",e=>{if(!e.target.closest("#mp-drawing-episode-label"))closeSuggestions();});
+
 
     const pipette=$("pipette"), color=$("color");
     let revealKey="", picking=false;
@@ -36,7 +65,7 @@
       editor?.reset();
       editor?.setEnabled(false);
       form.hidden = panel.hidden = gallery.hidden = true;
-      gallery.replaceChildren();
+      gallery.replaceChildren();closeSuggestions();selectedEpisode=null;
       sourceImage.removeAttribute("src");
       sourceImage.hidden = sourceText.hidden = retry.hidden = true;
     }
@@ -99,7 +128,9 @@
       $("description-label").hidden = task.kind !== "describe";
       $("episode-label").hidden = task.kind !== "guess";
       description.value = task.kind === "describe" ? task.draft || "" : "";
-      episode.value = task.kind === "guess" ? task.draft || "" : "";
+      closeSuggestions();selectedEpisode=task.kind==="guess"?episodes.find(ep=>ep.id===task.draft)||null:null;
+      episode.value=selectedEpisode?episodeText(selectedEpisode):"";
+      if(task.kind==="guess")episode.focus();
       if (task.kind === "draw") {
         editor ??= window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: change});
         editor.reset();selectColor(color.value);
@@ -211,8 +242,9 @@
 
     async function save(final) {
       const current = key, step = task.step, match = data.room.match, rev = revision;
-      const value = task.kind === "describe" ? description.value : episode.value;
+      const value = task.kind === "describe" ? description.value : resolvedEpisode();
       const drawing = task.kind === "draw";
+      if(task.kind==="guess"&&!value)return;
       saving = true;
       sending = final;
       lastSave = now();
@@ -250,7 +282,7 @@
       pipette.disabled=!editable||sourceImage.hidden;if(pipette.disabled&&picking)pickMode(false);
       editor?.setEnabled(editable && task.kind === "draw");
       const hasAnswer = task.kind === "draw" ? revision > 0 || !!task.draft
-        : task.kind === "describe" ? !!description.value.trim() : !!episode.value;
+        : task.kind === "describe" ? !!description.value.trim() : !!resolvedEpisode();
       submit.disabled = busy || !editable || !hasAnswer;
       const message = task.submitted ? "Submitted. Waiting for the other players…"
         : left <= 0 ? "Time’s up. Advancing to the next turn…"
@@ -259,7 +291,7 @@
         : error || (saving ? "Saving…" : "Your latest saved work will be submitted when time runs out.");
       if (status.textContent !== message) status.textContent = message;
       const interval = left > 8000 ? 3500 : 700;
-      if (editable && !busy && !saving && revision !== saved && now() - lastSave >= interval) save(false);
+      if (editable && (task.kind!=="guess"||hasAnswer) && !busy && !saving && revision !== saved && now() - lastSave >= interval) save(false);
     }
 
     retry.addEventListener("click", () => {
@@ -280,7 +312,7 @@
       }
     });
     description.addEventListener("input", change);
-    episode.addEventListener("change", change);
+
     $("color").addEventListener("input", event => {
       selectColor(event.target.value);
     });
