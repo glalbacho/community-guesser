@@ -206,12 +206,12 @@
         if(telephone){
           images.forEach(loadImage=>loadImage());
           const button=document.createElement("button");button.type="button";button.className="mp-button mp-chain-reveal";
-          const complete=revealed>=chain.history.length;
-          button.textContent=complete?"Chain complete":"Reveal next contribution ("+(revealed+1)+"/"+chain.history.length+")";
-          button.disabled=complete;
+          const complete=revealed>=chain.history.length,host=data.room.host===data.me.id;
+          button.textContent=complete?"Chain complete":host?"Reveal next contribution ("+(revealed+1)+"/"+chain.history.length+")":"Waiting for host to reveal ("+revealed+"/"+chain.history.length+")";
+          button.disabled=complete||!host;
           button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed});}catch(e){button.textContent=e.message;button.disabled=false;}});
           details.insertBefore(button,list);
-          if(!complete){const nextButton=button.cloneNode(true);nextButton.addEventListener("click",()=>button.click());details.append(nextButton);}
+          if(!complete&&host){const nextButton=button.cloneNode(true);nextButton.addEventListener("click",()=>button.click());details.append(nextButton);}
         }
         else if (i === 0) {
           details.open = true;
