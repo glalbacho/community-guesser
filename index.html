@@ -277,6 +277,7 @@
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
         <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
+        <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
@@ -322,9 +323,11 @@
             </figure>
             <div>
               <div id="mp-drawing-editor" hidden>
-                <canvas id="mp-drawing-canvas" width="640" height="360" aria-label="Drawing canvas"></canvas>
+                <canvas id="mp-drawing-canvas" width="960" height="540" aria-label="Drawing canvas"></canvas>
                 <fieldset id="mp-drawing-tools" class="mp-drawing-tools" aria-label="Drawing tools">
-                  <label>Color <input id="mp-drawing-color" type="color" value="#000000"></label>
+                  <label>Color <input id="mp-drawing-color" type="text" value="#000000" maxlength="7" size="7" aria-label="Hex color"></label>
+                  <div id="mp-drawing-palette" class="mp-drawing-palette" aria-label="Color palette"></div>
+                  <button id="mp-drawing-pipette" class="mp-button secondary" type="button" aria-pressed="false">Eyedropper</button>
                   <label>Brush size <input id="mp-drawing-size" type="range" min="1" max="40" value="5"></label>
                   <button id="mp-drawing-eraser" class="mp-button secondary" type="button" aria-pressed="false">Eraser</button>
                   <button id="mp-drawing-undo" class="mp-button secondary" type="button">Undo</button>
