@@ -182,3 +182,20 @@ test("Drawing HTTP API accepts bounded raster uploads and rejects other payloads
   new DataView(oversized.buffer).setUint32(16, 100000);
   assert.equal(validDrawing(oversized, "image/png"), false);
 });
+
+test("Telephone allows every active participant to reveal one contribution per chain in sync",async()=>{
+  const g=await game("telephone",{drawingRounds:2},2);
+  const [a,b]=g.people;
+  await Promise.all(g.people.map(p=>submit(g,p,0)));
+  await Promise.all(g.people.map(p=>call(g,p,"drawing-submit",{step:1,value:"A description"})));
+  const initial=await call(g,b,"state");
+  assert.equal(initial.room.phase,"finished");
+  assert.deepEqual(initial.drawing.reveals,[0,0]);
+  const first=await call(g,b,"drawing-reveal",{chain:0,revealed:0});
+  assert.equal(first.status,200);
+  assert.deepEqual(first.drawing.reveals,[1,0]);
+  assert.deepEqual((await call(g,a,"state")).drawing.reveals,[1,0]);
+  assert.equal((await call(g,a,"drawing-reveal",{chain:0,revealed:0})).status,409);
+  assert.deepEqual((await call(g,a,"drawing-reveal",{chain:1,revealed:0})).drawing.reveals,[1,1]);
+  assert.deepEqual((await call(g,b,"drawing-reveal",{chain:0,revealed:1})).drawing.reveals,[2,1]);
+});
