@@ -149,6 +149,7 @@ function publicDrawing(s,p) {
     ? {...source, image: imageLink(s, source.value, source.kind === "draw" ? "drawing" : "frame")} : source;
   const task = drawingTask(s.drawing, p.id);
   return {
+    reveal: s.drawing.reveal??1,
     task: task && {...task, source: sourceLink(task.source), draft: task.kind === "draw" && task.draft ? imageLink(s, task.draft, "drawing") : task.draft},
     results: drawingResults(s.drawing)?.map(({frame,history}) => ({
       episode: frame.episode, frame: imageLink(s, frame.token), history: history.map(sourceLink)
@@ -213,7 +214,7 @@ function drawingAction(s, p, input, upload, at) {
 }
 async function perform(db,input,at,upload){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","state","mode","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
   const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
   requireThat(validCode(code),"Enter the six-character lobby code.");
@@ -244,6 +245,16 @@ async function perform(db,input,at,upload){
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
         s.mode=input.mode;changed=true;break;
+      case "settings":
+        hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
+        requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
+        s.settings=settingsFrom(input.settings);s.mode=input.mode;
+        if(isDrawing(s))await setupDrawingStorage(db);
+        changed=true;break;
+      case "drawing-reveal":
+        hostOnly();requireThat(s.phase==="finished"&&s.mode==="telephone"&&input.match===s.match,"Presentation unavailable.",409);
+        {const max=s.drawing.chains.reduce((n,c)=>n+1+c.history.length,0);s.drawing.reveal=Math.min(max,(s.drawing.reveal??1)+1);}
+        changed=true;break;
       case "start":
         hostOnly();requireThat(s.phase==="waiting","The game has already started.",409);
         start(s,at);changed=true;break;
