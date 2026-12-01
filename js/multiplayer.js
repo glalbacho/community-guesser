@@ -19,7 +19,7 @@
   const isDrawing=mode=>["copyFrame","telephone","drawGuess"].includes(mode);
   const drawWithoutScore=mode=>mode==="copyFrame"||mode==="telephone";
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
-  let configuring=false, editing=false;
+  let configuring=false, editing=false, historyMatch=null, historyCount=0;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
   const protectedCache=()=>window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,{
@@ -135,12 +135,24 @@
     start.hidden=editing;
     mode.value=s.mode;mode.disabled=!host||!waiting||busy;
     $("mp-mode-setting").hidden=!waiting;
-    const settings=s.settings||{winCondition:"points",targetScore:10,rounds:10,duration:90};
+    const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
     rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
       :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same frames for everyone":"different frames for each player")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
+    const historyPanel=$("mp-speed-history"), historyList=$("mp-history-list"), history=s.speedHistory||[];
+    historyPanel.hidden=s.mode!=="speed"||!history.length;
+    if(historyMatch!==s.match||historyCount>history.length){
+      historyMatch=s.match;historyCount=0;historyList.replaceChildren();historyPanel.open=false;
+    }
+    $("mp-history-count").textContent="("+history.length+")";
+    for(;historyCount<history.length;historyCount++){
+      const entry=history[historyCount],item=document.createElement("li"),answer=document.createElement("strong"),winner=document.createElement("span");
+      answer.textContent=label(entry.episode);
+      winner.textContent=entry.winnerName?entry.winnerName+" guessed correctly":"Nobody guessed correctly";
+      item.append(answer,winner);historyList.append(item);
+    }
     members.replaceChildren();
     s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
       const row=document.createElement("li");
@@ -292,7 +304,7 @@
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
   }
   $("mp-create").addEventListener("click",()=>{
-    if(busy)return;configuring=true;report("");updateDraftSettings();render();name.focus();
+    if(busy)return;configuring=true;winCondition.value="rounds";goalLimit.value="10";report("");updateDraftSettings();render();name.focus();
   });
   $("mp-edit-settings").addEventListener("click",()=>{
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
@@ -311,7 +323,7 @@
     const limit=Number(goalLimit.value);
     const speed=createMode.value==="speed";
     const action=editing?"settings":"create";editing=configuring=false;
-    mutate(action,{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"points",
+    mutate(action,{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
       ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked}:{}),
