@@ -25,7 +25,7 @@
   const protectedCache=()=>window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,{
     ...options,headers:{Authorization:"Bearer "+token}
   }));
-  const drawingUI=window.COMMUNITY_DRAWING_UI({cache:protectedCache(),episodes,now:()=>now(),isActive:()=>active,
+  const drawingUI=window.COMMUNITY_DRAWING_UI({cache:protectedCache(),episodes,matchEpisodes:matches,now:()=>now(),isActive:()=>active,
     send:async (action,details,blob)=>{
       const generation=version,currentCode=code,currentToken=token;
       const response=await request(action,details,blob);
