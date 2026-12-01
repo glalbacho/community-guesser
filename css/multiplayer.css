@@ -74,3 +74,7 @@
 .mp-telephone-chat li:nth-child(even){align-self:flex-end;background:#344864}
 .mp-telephone-chat section{margin-bottom:24px}
 @media(max-width:750px){.mp-drawing-work{grid-template-columns:1fr}.mp-drawing-work img{max-height:28vh}.mp-telephone-chat li{max-width:95%}}
+
+.mp-telephone-chat .mp-chain-chat{margin:0 0 24px;padding:16px;border:1px solid #58677b;border-radius:12px;min-width:0}
+.mp-telephone-chat .mp-chain-chat h4{margin:0 0 8px}
+.mp-telephone-chat .mp-chain-reveal{display:block;width:100%;margin:8px 0 14px;background:#3d679c;color:white}
