@@ -151,7 +151,15 @@
       const entry=history[historyCount],item=document.createElement("li"),answer=document.createElement("strong"),winner=document.createElement("span");
       answer.textContent=label(entry.episode);
       winner.textContent=entry.winnerName?entry.winnerName+" guessed correctly":"Nobody guessed correctly";
-      item.append(answer,winner);historyList.append(item);
+      const caption=document.createElement("div");caption.className="mp-history-caption";caption.append(answer,winner);
+      if(entry.frame?.image){
+        const shot=document.createElement("img");shot.className="mp-history-frame";shot.alt="Round "+entry.number+" · "+label(entry.episode);shot.loading="lazy";shot.decoding="async";shot.width=640;shot.height=360;
+        const retry=document.createElement("button");retry.type="button";retry.className="mp-button secondary mp-history-retry";retry.textContent="Retry screenshot";retry.hidden=true;
+        shot.addEventListener("error",()=>{retry.hidden=false;});shot.addEventListener("load",()=>{retry.hidden=true;});
+        retry.addEventListener("click",()=>{retry.hidden=true;shot.src=entry.frame.image;});
+        shot.src=entry.frame.image;item.append(shot,retry);
+      }
+      item.append(caption);historyList.append(item);
     }
     members.replaceChildren();
     s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
