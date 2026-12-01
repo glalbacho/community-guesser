@@ -78,3 +78,6 @@
 .mp-telephone-chat .mp-chain-chat{margin:0 0 24px;padding:16px;border:1px solid #58677b;border-radius:12px;min-width:0}
 .mp-telephone-chat .mp-chain-chat h4{margin:0 0 8px}
 .mp-telephone-chat .mp-chain-reveal{display:block;width:100%;margin:8px 0 14px;background:#3d679c;color:white}
+
+.mp-speed-history{margin:16px 0;border:1px solid #58677b;border-radius:10px;padding:12px 16px}.mp-speed-history summary{cursor:pointer;font-weight:650}.mp-speed-history ol{padding-left:26px;margin:12px 0 0}.mp-speed-history li{padding:9px 0;border-top:1px solid #4d5765}.mp-speed-history li strong,.mp-speed-history li span{display:block}.mp-speed-history li span{font-size:13px;color:#b8c5d7;margin-top:3px}
+.mp-chain-chat .mp-chain-reveal{overflow-anchor:none}
