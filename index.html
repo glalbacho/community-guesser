@@ -255,8 +255,8 @@
           <label for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label>
           <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
           <div id="mp-speed-settings" class="mp-settings-grid">
-            <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="points">First to the points goal</option><option value="rounds">After a fixed number of rounds</option></select></label>
-            <label for="mp-goal-limit"><span id="mp-goal-title">Points to win</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
+            <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></label>
+            <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
           </div>
           <label id="mp-time-settings" for="mp-duration" hidden>Duration (seconds)<input id="mp-duration" type="number" min="15" max="600" step="1" value="90" disabled></label>
           <div id="mp-meme-settings" class="mp-settings-grid" hidden>
@@ -281,6 +281,7 @@
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
+        <details id="mp-speed-history" class="mp-speed-history" hidden><summary>Round history <span id="mp-history-count"></span></summary><ol id="mp-history-list"></ol></details>
         <div class="mp-actions"><button id="mp-start" type="button" class="mp-button">Start game</button><button id="mp-reset" type="button" class="mp-button" hidden>Back to lobby</button><button id="mp-leave" type="button" class="mp-button secondary">Leave lobby</button></div>
       </section>
       <section id="mp-game" class="mp-card" hidden>
