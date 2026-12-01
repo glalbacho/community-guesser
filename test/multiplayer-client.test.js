@@ -24,8 +24,8 @@ function client(db,clock,{code="",storage=new Map()}={}){
   };
   function node(id,hidden=false){
     const classes=new Set(),events=new Map(),attrs=new Map();let src="";
-    const n={getContext:()=>new Proxy({measureText:text=>({width:text.length*10})},{get:(target,key)=>target[key]||(()=>{})}),id,hidden,disabled:false,value:"",children:[],textContent:"",events,
-      classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
+    const n={getContext:()=>new Proxy({measureText:text=>({width:text.length*10})},{get:(target,key)=>target[key]||(()=>{})}),id,hidden,disabled:false,value:"",style:{},children:[],textContent:"",events,
+      classList:{add(name){classes.add(name);},remove(name){classes.delete(name);},toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
       setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)||null,
       removeAttribute(k){attrs.delete(k);if(k==="src")src="";},
       appendChild(child){this.children.push(child);},append(...children){this.children.push(...children);},
@@ -43,7 +43,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
   }
   elements.get("multiplayer-view").hidden=false;
   elements.get("mp-create-mode").value="speed";
-  elements.get("mp-win-condition").value="points";
+  elements.get("mp-win-condition").value="rounds";
   elements.get("mp-meme-frames").value="1";
   class ClockDate extends Date {static now(){return clock.at;}}
   const sandbox={document,Date:ClockDate,AbortController,setTimeout,clearTimeout,queueMicrotask,
