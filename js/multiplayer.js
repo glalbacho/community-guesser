@@ -19,7 +19,7 @@
   const isDrawing=mode=>["copyFrame","telephone","drawGuess"].includes(mode);
   const drawWithoutScore=mode=>mode==="copyFrame"||mode==="telephone";
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
-  let configuring=false;
+  let configuring=false, editing=false;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
   const protectedCache=()=>window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,{
@@ -112,7 +112,7 @@
       imageCache.clear();memeUI.clear();drawingUI.clear();showFrame(null,true);
     }
     if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
-    configuring=false;
+    if(!editing||data.room.phase!=="waiting"||data.room.host!==data.me.id) {configuring=false;editing=false;}
     imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[])].filter(Boolean));
     render();
     if(data.outcome){
@@ -124,11 +124,15 @@
   }
   function render(){
     const s=state?.room;
-    entrance.hidden=!!s||configuring;createSettings.hidden=!!s||!configuring;roomPanel.hidden=!s;
+    entrance.hidden=!!s||configuring;createSettings.hidden=(!editing&&!!s)||!configuring;roomPanel.hidden=!s;
     if(!s){gamePanel.hidden=true;memeUI.clear();drawingUI.clear();return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
     $("mp-room-title").textContent=title(s.mode);
+    $("mp-edit-settings").hidden=!host||!waiting||editing;
+    $("mp-edit-settings").disabled=busy;
+    $("mp-confirm-create").textContent=editing?"Save settings":"Enter lobby";
+    start.hidden=editing;
     mode.value=s.mode;mode.disabled=!host||!waiting||busy;
     $("mp-mode-setting").hidden=!waiting;
     const settings=s.settings||{winCondition:"points",targetScore:10,rounds:10,duration:90};
@@ -148,7 +152,7 @@
       const score=document.createElement("strong");score.textContent=String(p.score);
       row.append(identity,detail);if(!drawWithoutScore(s.mode))row.appendChild(score);members.appendChild(row);
     });
-    start.hidden=!waiting||!host;
+    start.hidden=!waiting||!host||editing;
     start.disabled=busy||s.players.filter(p=>p.online&&!p.left).length<2;
     reset.hidden=!finished||!host;reset.disabled=busy;
     leave.disabled=busy;
@@ -253,7 +257,7 @@
     }
   }
   function clearRoom(){
-    configuring=false;
+    configuring=false;editing=false;
     ++version;state=null;code="";token="";lastRound="";lastReveal="";
     memeUI.clear();drawingUI.clear();imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
   }
@@ -290,8 +294,15 @@
   $("mp-create").addEventListener("click",()=>{
     if(busy)return;configuring=true;report("");updateDraftSettings();render();name.focus();
   });
+  $("mp-edit-settings").addEventListener("click",()=>{
+    const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
+    winCondition.value=s.winCondition;goalLimit.value=s.winCondition==="rounds"?s.rounds:s.targetScore;duration.value=s.duration;
+    $("mp-meme-rounds").value=s.memeRounds;$("mp-caption-time").value=s.captionTime;$("mp-meme-frames").value=s.memeFrames;$("mp-meme-shared").checked=s.sameMemeFrames;
+    $("mp-drawing-rounds").value=s.drawingRounds;$("mp-drawing-time").value=s.drawingTime;$("mp-decreasing-time").checked=s.decreasingTime;
+    updateDraftSettings();render();
+  });
   $("mp-setup-back").addEventListener("click",()=>{
-    configuring=false;report("");render();$("mp-create").focus();
+    configuring=false;editing=false;report("");render();
   });
   createMode.addEventListener("change",updateDraftSettings);
   winCondition.addEventListener("change",updateDraftSettings);
@@ -299,7 +310,8 @@
     event.preventDefault();if(busy)return;
     const limit=Number(goalLimit.value);
     const speed=createMode.value==="speed";
-    mutate("create",{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"points",
+    const action=editing?"settings":"create";editing=configuring=false;
+    mutate(action,{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"points",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
       ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked}:{}),
