@@ -186,7 +186,11 @@
         if(!list.children.length)add("Original screenshot",chain.frame);
         for(let step=list.children.length-1;step<Math.min(revealed,chain.history.length);step++){
           const entry=chain.history[step],author=teamLabel(entry.author,players);
-          if(entry.kind==="guess")add(author+"’s guess",null,entry.value&&episodeLabel(entry.value)+(entry.correct?" · Correct":" · Incorrect"));
+          if(entry.kind==="guess"){
+            const answer=id=>id+(episodeLabel(id)!==id?" · "+episodeLabel(id):"");
+            const guess=entry.value?answer(entry.value)+(entry.correct?" · Correct":" · Incorrect"):"No guess submitted";
+            add(author+"’s guess",null,guess+(entry.correct?"":"\nCorrect episode: "+answer(chain.episode)));
+          }
           else add((step+1)+". "+author+(entry.kind==="draw"?" drew":" described"),entry.image,entry.value);
         }
         const complete=revealed>=chain.history.length;
