@@ -149,7 +149,7 @@ function publicDrawing(s,p) {
     ? {...source, image: imageLink(s, source.value, source.kind === "draw" ? "drawing" : "frame")} : source;
   const task = drawingTask(s.drawing, p.id);
   return {
-    reveal: s.drawing.reveal??1,
+    reveals: s.drawing.chains.map((_,i)=>s.drawing.reveals?.[i]??0),
     task: task && {...task, source: sourceLink(task.source), draft: task.kind === "draw" && task.draft ? imageLink(s, task.draft, "drawing") : task.draft},
     results: drawingResults(s.drawing)?.map(({frame,history}) => ({
       episode: frame.episode, frame: imageLink(s, frame.token), history: history.map(sourceLink)
@@ -252,8 +252,11 @@ async function perform(db,input,at,upload){
         if(isDrawing(s))await setupDrawingStorage(db);
         changed=true;break;
       case "drawing-reveal":
-        hostOnly();requireThat(s.phase==="finished"&&s.mode==="telephone"&&input.match===s.match,"Presentation unavailable.",409);
-        {const max=s.drawing.chains.reduce((n,c)=>n+1+c.history.length,0);s.drawing.reveal=Math.min(max,(s.drawing.reveal??1)+1);}
+        hostOnly();requireThat(s.phase==="finished"&&isDrawing(s)&&s.drawing&&input.match===s.match,"Presentation unavailable.",409);
+        {const i=input.chain;requireThat(Number.isInteger(i)&&i>=0&&i<s.drawing.chains.length,"Invalid chain.");
+          const reveals=s.drawing.reveals??=s.drawing.chains.map(()=>0);
+          const count=reveals[i];requireThat(input.revealed===count,"This contribution has already been revealed.",409);
+          reveals[i]=Math.min(s.drawing.chains[i].history.length,count+1);}
         changed=true;break;
       case "start":
         hostOnly();requireThat(s.phase==="waiting","The game has already started.",409);
