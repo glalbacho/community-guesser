@@ -5,7 +5,7 @@
     const ctx = canvas.getContext("2d", {alpha:false});
     if (!ctx) throw new Error("Canvas unavailable");
     canvas.style.touchAction = "none";
-    let color = "#000000", size = 5, eraser = false, enabled = true, pointer = null, last = null;
+    let color = "#000000", size = 5, eraser = false, filling = false, enabled = true, pointer = null, last = null;
     const history = [];
     const snapshot = () => ctx.getImageData(0,0,canvas.width,canvas.height);
     function remember() {
@@ -32,9 +32,43 @@
         ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
       }
     }
+    // Four-connected flood fill. Compare against the seed color, not the
+    // previous pixel, so a gradient cannot gradually cross a drawn boundary.
+    function fillArea(p) {
+      const w=canvas.width,h=canvas.height,x=Math.floor(p.x),y=Math.floor(p.y);
+      if(x<0||y<0||x>=w||y>=h)return;
+      const image=snapshot(),pixels=image.data,seed=y*w+x,offset=4*seed;
+      const r=pixels[offset],g=pixels[offset+1],b=pixels[offset+2];
+      const replacement=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+      if(r===replacement[0]&&g===replacement[1]&&b===replacement[2])return;
+      const original=snapshot(),seen=new Uint8Array(w*h),queue=new Int32Array(w*h);
+      let head=0,tail=0;
+      function visit(i){
+        if(seen[i])return;
+        seen[i]=1;
+        const j=4*i;
+        // A small tolerance handles anti-aliased and restored WebP drawings.
+        if(Math.max(Math.abs(pixels[j]-r),Math.abs(pixels[j+1]-g),Math.abs(pixels[j+2]-b))>24)return;
+        queue[tail++]=i;
+        pixels[j]=replacement[0];pixels[j+1]=replacement[1];pixels[j+2]=replacement[2];pixels[j+3]=255;
+      }
+      visit(seed);
+      while(head<tail){
+        const i=queue[head++],col=i%w;
+        if(col>0)visit(i-1);
+        if(col<w-1)visit(i+1);
+        if(i>=w)visit(i-w);
+        if(i<w*(h-1))visit(i+w);
+      }
+      history.push(original);
+      if(history.length>maxUndo)history.shift();
+      ctx.putImageData(image,0,0);onChange();
+    }
     function down(e) {
       if(!enabled || pointer!==null || e.button!==0) return;
-      e.preventDefault();remember();pointer=e.pointerId;
+      e.preventDefault();
+      if(filling){fillArea(point(e));return;}
+      remember();pointer=e.pointerId;
       canvas.setPointerCapture(pointer);last=point(e);stroke(last,last);onChange();
     }
     function move(e) {
@@ -57,11 +91,12 @@
     return {
       setColor(value) { if(/^#[0-9a-f]{6}$/i.test(value)){color=value;eraser=false;} },
       setSize(value) { if(Number.isFinite(value))size=Math.max(1,Math.min(80,value)); },
-      setEraser(value) { eraser=Boolean(value); },
+      setEraser(value) { eraser=Boolean(value);if(eraser)filling=false; },
+      setFill(value) { filling=Boolean(value);if(filling)eraser=false; },
       setEnabled(value) { enabled=Boolean(value);if(!enabled)finish(); },
       undo() { if(enabled && pointer===null && history.length){ctx.putImageData(history.pop(),0,0);onChange();} },
       clear() { if(enabled && pointer===null){remember();white();onChange();} },
-      reset() { finish();history.length=0;white(); },
+      reset() { finish();history.length=0;filling=false;eraser=false;white(); },
       restore(image) { ctx.drawImage(image,0,0,canvas.width,canvas.height); },
       async exportBlob() {
         const encode = (surface, type, quality) => new Promise((resolve,reject) =>
