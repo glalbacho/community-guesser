@@ -88,3 +88,5 @@
 .mp-history-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#151b23;border-radius:6px}
 .mp-history-caption{margin-top:10px;overflow-wrap:anywhere}
 .mp-history-retry{margin-top:6px;width:100%}
+
+#mp-drawing-canvas.mp-filling{cursor:cell}
