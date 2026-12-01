@@ -253,7 +253,7 @@ async function perform(db,input,at,upload){
         if(isDrawing(s))await setupDrawingStorage(db);
         changed=true;break;
       case "drawing-reveal":
-        requireThat(s.phase==="finished"&&isDrawing(s)&&s.drawing&&input.match===s.match,"Presentation unavailable.",409);
+        hostOnly();requireThat(s.phase==="finished"&&isDrawing(s)&&s.drawing&&input.match===s.match,"Presentation unavailable.",409);
         {const i=input.chain;requireThat(Number.isInteger(i)&&i>=0&&i<s.drawing.chains.length,"Invalid chain.");
           const reveals=s.drawing.reveals??=s.drawing.chains.map(()=>0);
           const count=reveals[i];requireThat(input.revealed===count,"This contribution has already been revealed.",409);
