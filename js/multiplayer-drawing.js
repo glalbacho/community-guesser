@@ -141,11 +141,11 @@
 
     function renderResults(chains, players) {
       gallery.replaceChildren();
-      const telephone=data.room.mode==="telephone";
-      let remaining=telephone?data.drawing.reveal??1:Infinity;
-      gallery.classList.toggle("mp-telephone-chat",telephone);
+      const telephone=true;
+      gallery.classList.add("mp-telephone-chat");
       chains.forEach((chain, i) => {
-        if(remaining<=0)return;
+        const revealed=data.drawing.reveals?.[i]??0;
+        let remaining=1+revealed;
         const details = document.createElement(telephone?"section":"details"), summary = document.createElement(telephone?"h4":"summary");
         const list = document.createElement("ol"), images = [];
         summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain" + (telephone?"":" · " + episodeLabel(chain.episode));
@@ -202,16 +202,21 @@
         const load = () => { if (details.open) images.forEach(loadImage => loadImage()); };
         details.addEventListener("toggle", load);
         gallery.appendChild(details);
-        if(telephone){images.forEach(loadImage=>loadImage());}
+        if(telephone){
+          images.forEach(loadImage=>loadImage());
+          const button=document.createElement("button");button.type="button";button.className="mp-button mp-chain-reveal";
+          const complete=revealed>=chain.history.length,host=data.room.host===data.me.id;
+          button.textContent=complete?"Chain complete":host?"Reveal next contribution ("+revealed+"/"+chain.history.length+")":"Waiting for host ("+revealed+"/"+chain.history.length+")";
+          button.disabled=complete||!host;
+          button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed});}catch(e){button.textContent=e.message;button.disabled=false;}});
+          details.append(button);
+        }
         else if (i === 0) {
           details.open = true;
           load();
         }
       });
-      if(telephone&&data.drawing.reveal<chains.reduce((n,c)=>n+1+c.history.length,0)){
-        const button=document.createElement("button");button.type="button";button.className="mp-button";button.textContent=data.room.host===data.me.id?"Reveal next contribution":"Waiting for host to reveal…";button.disabled=data.room.host!==data.me.id;
-        button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match});}catch(e){button.textContent=e.message;button.disabled=false;}});gallery.append(button);
-      }
+
     }
 
     function render(next, working) {
@@ -234,7 +239,7 @@
           revealKey="";
         }
       }
-      if(!task){const rk=current+":"+next.drawing.reveal+":"+next.room.host;if(rk!==revealKey){revealKey=rk;renderResults(next.drawing.results||[],next.room.players);}}
+      if(!task){const rk=current+":"+JSON.stringify(next.drawing.reveals)+":"+next.room.host;if(rk!==revealKey){revealKey=rk;renderResults(next.drawing.results||[],next.room.players);}}
       gallery.hidden = !!task;
       $("phase").textContent = task ? (task.step + 1) + " · " + titles[task.kind] : "Drawing chains";
       tick();
