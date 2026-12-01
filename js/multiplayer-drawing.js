@@ -50,7 +50,9 @@
     document.addEventListener("pointerdown",e=>{if(!e.target.closest("#mp-drawing-episode-label"))closeSuggestions();});
 
 
-    const pipette=$("pipette"), color=$("color");
+    const pipette=$("pipette"), color=$("color"), fill=$("fill");
+    function fillMode(value){fill.setAttribute("aria-pressed",String(value));editor?.setFill(value);canvas.classList.toggle("mp-filling",value);if(value)eraser.setAttribute("aria-pressed","false");}
+    fill.addEventListener("click",()=>{pickMode(false);fillMode(fill.getAttribute("aria-pressed")!=="true");});
     let revealKey="", picking=false;
     function pickMode(value){picking=value;pipette.setAttribute("aria-pressed",String(value));sourceImage.classList.toggle("mp-picking",value);}
     function selectColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return; color.value=value;color.style.borderColor=value;editor?.setColor(value);eraser.setAttribute("aria-pressed","false");}
@@ -133,7 +135,7 @@
       if(task.kind==="guess")episode.focus();
       if (task.kind === "draw") {
         editor ??= window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: change});
-        editor.reset();selectColor(color.value);
+        editor.reset();fillMode(false);selectColor(color.value);
         if (task.draft) restore(task.draft);
       }
       showSource(task.source);
@@ -298,6 +300,7 @@
     $("size").addEventListener("input", event => editor.setSize(Number(event.target.value)));
     eraser.addEventListener("click", () => {
       const enabled = eraser.getAttribute("aria-pressed") !== "true";
+      if(enabled){fillMode(false);pickMode(false);}
       eraser.setAttribute("aria-pressed", String(enabled));
       editor.setEraser(enabled);
     });
