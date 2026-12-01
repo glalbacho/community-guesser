@@ -146,9 +146,10 @@
       chains.forEach((chain, i) => {
         const revealed=data.drawing.reveals?.[i]??0;
         let remaining=1+revealed;
-        const details = document.createElement(telephone?"section":"details"), summary = document.createElement(telephone?"h4":"summary");
+        const details = document.createElement(telephone?"div":"details"), summary = document.createElement(telephone?"h4":"summary");
         const list = document.createElement("ol"), images = [];
         summary.textContent = teamLabel(chain.history[0]?.author, players) + "’s chain" + (telephone?"":" · " + episodeLabel(chain.episode));
+        details.className="mp-chain-chat";
         details.append(summary, list);
         function add(label, image, text) {
           if(remaining--<=0)return;
@@ -205,11 +206,12 @@
         if(telephone){
           images.forEach(loadImage=>loadImage());
           const button=document.createElement("button");button.type="button";button.className="mp-button mp-chain-reveal";
-          const complete=revealed>=chain.history.length,host=data.room.host===data.me.id;
-          button.textContent=complete?"Chain complete":host?"Reveal next contribution ("+revealed+"/"+chain.history.length+")":"Waiting for host ("+revealed+"/"+chain.history.length+")";
-          button.disabled=complete||!host;
+          const complete=revealed>=chain.history.length;
+          button.textContent=complete?"Chain complete":"Reveal next contribution ("+(revealed+1)+"/"+chain.history.length+")";
+          button.disabled=complete;
           button.addEventListener("click",async()=>{button.disabled=true;try{await send("drawing-reveal",{match:data.room.match,chain:i,revealed});}catch(e){button.textContent=e.message;button.disabled=false;}});
-          details.append(button);
+          details.insertBefore(button,list);
+          if(!complete){const nextButton=button.cloneNode(true);nextButton.addEventListener("click",()=>button.click());details.append(nextButton);}
         }
         else if (i === 0) {
           details.open = true;
