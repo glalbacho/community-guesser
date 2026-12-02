@@ -274,3 +274,20 @@ test("Survival lobby applies custom settings and both clients see the final reve
     assert.equal(client.node("mp-result").textContent,"Host wins!");
   }
 });
+
+test("Only the current host sees the lobby mode and settings controls",async()=>{
+  const {host,guest}=await pair();
+  const controls=["mp-mode-setting","mp-edit-settings"];
+  for(const id of controls){
+    assert.equal(host.node(id).hidden,false);
+    assert.equal(guest.node(id).hidden,true);
+  }
+  assert.equal(guest.node("mp-mode").disabled,true);
+  await guest.event("mp-mode","change");
+  await guest.event("mp-edit-settings","click");
+  assert.equal(guest.node("mp-create-form").hidden,true);
+  await host.event("mp-leave","click");
+  await guest.pulse();
+  for(const id of controls)assert.equal(guest.node(id).hidden,false);
+  assert.equal(guest.node("mp-mode").disabled,false);
+});

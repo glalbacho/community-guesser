@@ -122,6 +122,9 @@
       window.COMMUNITY_SOUNDS?.answer(correct);
     }else if(data.notice)feedback(data.notice);
   }
+  function canEditLobby(){
+    return state?.room.phase==="waiting"&&state.room.host===state.me.id;
+  }
   function render(){
     const s=state?.room;
     entrance.hidden=!!s||configuring;createSettings.hidden=(!editing&&!!s)||!configuring;roomPanel.hidden=!s;
@@ -129,12 +132,13 @@
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
     $("mp-room-title").textContent=title(s.mode);
-    $("mp-edit-settings").hidden=!host||!waiting||editing;
+    const showLobbyControls=canEditLobby()&&!editing;
+    $("mp-edit-settings").hidden=!showLobbyControls;
     $("mp-edit-settings").disabled=busy;
     $("mp-confirm-create").textContent=editing?"Save settings":"Enter lobby";
     start.hidden=editing;
-    mode.value=s.mode;mode.disabled=!host||!waiting||busy;
-    $("mp-mode-setting").hidden=!waiting;
+    mode.value=s.mode;mode.disabled=!showLobbyControls||busy;
+    $("mp-mode-setting").hidden=!showLobbyControls;
     const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
     rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
@@ -332,6 +336,7 @@
     $("mp-survival-lives").value="3";$("mp-survival-time").value="15";report("");updateDraftSettings();render();name.focus();
   });
   $("mp-edit-settings").addEventListener("click",()=>{
+    if(busy||!canEditLobby())return;
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
     winCondition.value=s.winCondition;goalLimit.value=s.winCondition==="rounds"?s.rounds:s.targetScore;duration.value=s.duration;
     $("mp-survival-lives").value=s.survivalLives;$("mp-survival-time").value=s.survivalTime;
@@ -346,6 +351,7 @@
   winCondition.addEventListener("change",updateDraftSettings);
   createSettings.addEventListener("submit",event=>{
     event.preventDefault();if(busy)return;
+    if(state&&(!editing||!canEditLobby()))return;
     const limit=Number(goalLimit.value);
     const speed=createMode.value==="speed";
     const action=editing?"settings":"create";editing=configuring=false;
@@ -363,7 +369,9 @@
     let saved="";try{saved=localStorage.getItem(credentialKey(target))||"";}catch(_){}
     mutate("join",{name:joinName.value,code:target,token:saved});
   });
-  mode.addEventListener("change",()=>mutate("mode",{mode:mode.value}));
+  mode.addEventListener("change",()=>{
+    if(canEditLobby()&&!editing)mutate("mode",{mode:mode.value});
+  });
   start.addEventListener("click",()=>mutate("start"));
   reset.addEventListener("click",()=>mutate("reset"));
   leave.addEventListener("click",async()=>{

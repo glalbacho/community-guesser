@@ -40,6 +40,7 @@ test("Lobby creation/joining authenticates private seats and never publishes the
   assert.equal((await call(db,{code:host.code,token:crypto.randomUUID(),action:"state"})).status,403);
   assert.equal((await call(db,{...guest,action:"start"})).status,403);
   assert.equal((await call(db,{...guest,action:"mode",mode:"timeAttack"})).status,403);
+  assert.equal((await call(db,{...guest,action:"settings",mode:"timeAttack",settings:{duration:120}})).status,403);
   assert.equal((await call(db,{...guest,action:"reset"})).status,403);
   assert.equal((await call(db,{action:"join",code:host.code,name:"host"})).status,409);
   assert.equal((await call(db,{action:"join",code:host.code,name:"<script>"})).status,400);
