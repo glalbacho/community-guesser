@@ -8,6 +8,9 @@
   const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
   const name=$("mp-name"),joinName=$("mp-join-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
   const createSettings=$("mp-create-form"),createMode=$("mp-create-mode");
+  const visibility=$("mp-visibility"),lobbyPassword=$("mp-create-password"),joinPassword=$("mp-join-password");
+  const removePassword=$("mp-remove-password"),browse=$("mp-browse");
+  const publicPanel=$("mp-public-lobbies"),publicStatus=$("mp-public-status"),publicList=$("mp-public-list");
   const winCondition=$("mp-win-condition"),goalLimit=$("mp-goal-limit"),duration=$("mp-duration");
   const status=$("mp-status"),members=$("mp-players"),clock=$("mp-clock");
   const start=$("mp-start"),reset=$("mp-reset"),leave=$("mp-leave");
@@ -111,7 +114,7 @@
       answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;
       imageCache.clear();memeUI.clear();drawingUI.clear();showFrame(null,true);
     }
-    if(data.credentials){code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
+    if(data.credentials){joinPassword.value="";lobbyPassword.value="";publicPanel.hidden=true;code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
     if(!editing||data.room.phase!=="waiting"||data.room.host!==data.me.id) {configuring=false;editing=false;}
     imageCache.prepare([data.round||data.pendingRound,...(data.prefetch||[])].filter(Boolean));
     render();
@@ -127,6 +130,7 @@
   }
   function render(){
     const s=state?.room;
+    $("mp-remove-password-label").hidden=!editing||!s?.locked;
     entrance.hidden=!!s||configuring;createSettings.hidden=(!editing&&!!s)||!configuring;roomPanel.hidden=!s;
     if(!s){gamePanel.hidden=true;memeUI.clear();drawingUI.clear();return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
@@ -285,7 +289,14 @@
     const generation=++version;busy=true;memeUI.render(state,busy);drawingUI.render(state,busy);updateClock();start.disabled=true;reset.disabled=true;
     $("mp-create").disabled=true;$("mp-join").disabled=true;$("mp-confirm-create").disabled=true;$("mp-setup-back").disabled=true;
     let errorMessage="";
-    try{const response=await request(action,details);if(generation===version)apply(response);}
+    try{
+      const response=await request(action,details);
+      if(generation===version){
+        if(action==="settings")editing=configuring=false;
+        if(action==="settings")lobbyPassword.value="";
+        apply(response);
+      }
+    }
     catch(error){errorMessage=error.name==="AbortError"?"Connection timed out. Reconnecting…":error.message;}
     finally{
       busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;$("mp-confirm-create").disabled=false;$("mp-setup-back").disabled=false;
@@ -334,13 +345,18 @@
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
   }
   $("mp-create").addEventListener("click",()=>{
-    if(busy)return;configuring=true;winCondition.value="rounds";goalLimit.value="10";
+    if(busy)return;configuring=true;visibility.value="private";lobbyPassword.value="";
+    removePassword.checked=false;$("mp-password-label").textContent="Lobby password (optional)";
+    winCondition.value="rounds";goalLimit.value="10";
     $("mp-meme-reroll-enabled").checked=false;$("mp-meme-reroll-limit").value="3";
     $("mp-survival-lives").value="3";$("mp-survival-time").value="15";report("");updateDraftSettings();render();name.focus();
   });
   $("mp-edit-settings").addEventListener("click",()=>{
     if(busy||!canEditLobby())return;
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
+    visibility.value=state.room.visibility;
+    lobbyPassword.value="";removePassword.checked=false;
+    $("mp-password-label").textContent=state.room.locked?"New lobby password (blank keeps current)":"Lobby password (optional)";
     winCondition.value=s.winCondition;goalLimit.value=s.winCondition==="rounds"?s.rounds:s.targetScore;duration.value=s.duration;
     $("mp-survival-lives").value=s.survivalLives;$("mp-survival-time").value=s.survivalTime;
     $("mp-meme-reroll-enabled").checked=s.memeReroll;$("mp-meme-reroll-limit").value=s.memeRerollLimit;
@@ -359,8 +375,9 @@
     if(state&&(!editing||!canEditLobby()))return;
     const limit=Number(goalLimit.value);
     const speed=createMode.value==="speed";
-    const action=editing?"settings":"create";editing=configuring=false;
-    mutate(action,{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"rounds",
+    const action=editing?"settings":"create";
+    const password=removePassword.checked?"":lobbyPassword.value||undefined;
+    mutate(action,{name:name.value,mode:createMode.value,visibility:visibility.value||"private",password,settings:{winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
       ...(createMode.value==="survival"?{survivalLives:Number($("mp-survival-lives").value),survivalTime:Number($("mp-survival-time").value)}:{}),
@@ -373,7 +390,29 @@
     event.preventDefault();if(busy)return;
     const target=joinCode.value.trim().toUpperCase();
     let saved="";try{saved=localStorage.getItem(credentialKey(target))||"";}catch(_){}
-    mutate("join",{name:joinName.value,code:target,token:saved});
+    mutate("join",{name:joinName.value,code:target,token:saved,password:joinPassword.value});
+  });
+  browse.addEventListener("click",async()=>{
+    browse.disabled=true;publicPanel.hidden=false;publicList.replaceChildren();
+    publicStatus.textContent="Loading public lobbies…";
+    try{
+      const {data}=await request("list");
+      publicStatus.textContent=data.rooms.length?"":"No public lobbies are open.";
+      for(const room of data.rooms){
+        const row=document.createElement("li"),button=document.createElement("button");
+        button.type="button";button.className="mp-button secondary";
+        button.textContent=title(room.mode)+" · "+room.players+"/8 · "+room.code+(room.locked?" · 🔒 Password required":"");
+        button.addEventListener("click",()=>{
+          if(joinCode.value!==room.code)joinPassword.value="";
+          joinCode.value=room.code;
+          if(!joinName.value.trim())joinName.focus();
+          else if(room.locked)joinPassword.focus();
+          else $("mp-join").focus();
+        });
+        row.append(button);publicList.append(row);
+      }
+    }catch(error){publicStatus.textContent=error.message;}
+    finally{browse.disabled=false;}
   });
   mode.addEventListener("change",()=>{
     if(canEditLobby()&&!editing)mutate("mode",{mode:mode.value});

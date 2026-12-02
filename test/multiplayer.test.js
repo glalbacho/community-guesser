@@ -371,3 +371,32 @@ test("Survival breaks simultaneous elimination ties and awards the match to the 
   assert.deepEqual(final.room.winners,[tied.me.id]);
   assert.equal((await call(db,{...host,action:"reset"},tied.room.roundEndsAt)).room.phase,"waiting");
 });
+
+test("Only joinable public lobbies are listed and locked rooms require their password",async()=>{
+  const db=database();
+  const privateRoom=await call(db,{action:"create",name:"Private",mode:"speed"});
+  assert.equal(privateRoom.room.visibility,"private");
+  const created=await call(db,{action:"create",name:"Host",mode:"speed",visibility:"public",password:"the study room"});
+  const code=created.room.code;
+  const host={code,token:created.credentials.token};
+  const list=()=>call(db,{action:"list"});
+  const join={action:"join",code,name:"Guest"};
+  assert.deepEqual((await list()).rooms,[{code,mode:"speed",locked:true,players:1}]);
+  assert.ok(!JSON.stringify(created).includes("passwordHash"));
+  assert.ok(!JSON.stringify(await hidden(db,code)).includes("the study room"));
+  assert.equal((await call(db,join)).status,403);
+  assert.equal((await call(db,{...join,password:"wrong"})).status,403);
+  const joined=await call(db,{...join,password:"the study room"});
+  assert.equal(joined.status,200);
+  const guest={code,token:joined.credentials.token};
+  assert.equal((await call(db,{...guest,action:"settings",mode:"speed",password:""})).status,403);
+  const edited=await call(db,{...host,action:"settings",mode:"speed",visibility:"private"});
+  assert.equal(edited.room.locked,true);
+  assert.deepEqual((await list()).rooms,[]);
+  assert.equal((await call(db,{...guest,action:"join"})).status,200);
+  assert.equal((await call(db,{...host,action:"settings",mode:"speed",visibility:"public",password:""})).room.locked,false);
+  assert.equal((await list()).rooms[0].locked,false);
+  assert.equal((await call(db,{...join,name:"New guest"})).status,200);
+  assert.equal((await call(db,{...host,action:"start"})).status,200);
+  assert.deepEqual((await list()).rooms,[]);
+});

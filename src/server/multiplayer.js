@@ -62,6 +62,52 @@ function nickname(value){
   requireThat(/^[\p{L}\p{N} _.-]{1,20}$/u.test(name),"Choose a nickname of 1–20 letters or numbers.");
   return name;
 }
+const publicWaiting = "json_extract(state,'$.visibility')='public' AND json_extract(state,'$.phase')='waiting'";
+const passwordEncoder = new TextEncoder();
+const passwordHex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+
+async function lobbyPasswordHash(password, salt){
+  const key = await crypto.subtle.importKey("raw", passwordEncoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt, iterations:100000}, key, 256);
+  return passwordHex(new Uint8Array(bits));
+}
+
+async function newLobbyPassword(password){
+  requireThat(typeof password==="string" && password.length<=64 && (!password || password.trim()),
+    "Enter a lobby password of up to 64 characters.");
+  if(!password)return null;
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  return {salt:Array.from(salt),hash:await lobbyPasswordHash(password,salt)};
+}
+
+function lobbyVisibility(value){
+  requireThat(value==="public" || value==="private","Choose public or private visibility.");
+  return value;
+}
+
+async function checkLobbyPassword(password, stored){
+  const message="Enter the correct lobby password.";
+  requireThat(typeof password==="string" && password.length>0 && password.length<=64,message,403);
+  const hash=await lobbyPasswordHash(password,new Uint8Array(stored.salt));
+  let difference=0;
+  for(let i=0;i<hash.length;i++)difference|=hash.charCodeAt(i)^stored.hash.charCodeAt(i);
+  requireThat(difference===0,message,403);
+}
+
+async function listLobbies(db,at){
+  await db.prepare(`CREATE INDEX IF NOT EXISTS cg_mp_rooms_public ON cg_mp_rooms(updated_at) WHERE ${publicWaiting}`).run();
+  const {results}=await db.prepare(`SELECT code, json_extract(state,'$.mode') AS mode,
+      json_extract(state,'$.passwordHash.hash') IS NOT NULL AS locked,
+      (SELECT count(*) FROM json_each(state,'$.players')
+        WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?) AS players
+    FROM cg_mp_rooms
+    WHERE ${publicWaiting} AND updated_at>? AND players BETWEEN 1 AND 7
+    AND EXISTS (SELECT 1 FROM json_each(state,'$.players')
+      WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?)
+    ORDER BY updated_at DESC LIMIT 30`).bind(at-120000,at-OFFLINE,at-OFFLINE).all();
+  return {rooms:results.map(room=>({...room,locked:!!room.locked})),serverTime:at};
+}
+
 export async function setupMultiplayer(db){
   await db.prepare("CREATE TABLE IF NOT EXISTS cg_mp_rooms (code TEXT PRIMARY KEY,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS cg_mp_rooms_updated ON cg_mp_rooms(updated_at)").run();
@@ -207,7 +253,7 @@ function snapshot(row,p,at,extra={}){
   const running=s.phase==="playing"&&(s.endsAt===null||at<s.endsAt);
   const round=current(s,p,at);
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
-    settings,
+    visibility:s.visibility??"private",locked:!!s.passwordHash,settings,
     host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
     nextAt:s.nextAt||null,roundEndsAt:sharedRound(s)?s.roundEndsAt||null:null,
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
@@ -224,11 +270,13 @@ async function create(db,input,at){
   const name=nickname(input.name);
   requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
   const settings=settingsFrom(input.settings);
+  const visibility=lobbyVisibility(input.visibility??"private");
+  const passwordHash=await newLobbyPassword(input.password??"");
   if(DRAWING_MODES.includes(input.mode)){await setupDrawingStorage(db);await cleanupDrawings(db,at);}
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
     const owner=player(name,at);
-    const state={code,mode:input.mode,settings,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
+    const state={code,mode:input.mode,settings,visibility,passwordHash,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
     const result=await db.prepare("INSERT OR IGNORE INTO cg_mp_rooms (code,state,updated_at) VALUES (?,?,?)")
       .bind(code,JSON.stringify(state),at).run();
     if(result.meta?.changes!==1)continue;
@@ -260,8 +308,11 @@ function drawingAction(s, p, input, upload, at) {
 }
 async function perform(db,input,at,upload){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
+  if(input.action==="list")return listLobbies(db,at);
+  let verifiedPassword;
+  let updatedPassword;
   const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
   requireThat(validCode(code),"Enter the six-character lobby code.");
   for(let attempt=0;attempt<12;attempt++){
@@ -275,6 +326,10 @@ async function perform(db,input,at,upload){
     if(input.action==="join"&&!p){
       const name=nickname(input.name);
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
+      if(s.passwordHash && verifiedPassword!==s.passwordHash.hash){
+        await checkLobbyPassword(input.password,s.passwordHash);
+        verifiedPassword=s.passwordHash.hash;
+      }
       // Long-disconnected seats do not permanently fill a waiting lobby.
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
       requireThat(s.players.length<8,"This lobby is full.",409);
@@ -295,6 +350,11 @@ async function perform(db,input,at,upload){
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
         s.settings=settingsFrom(input.settings);s.mode=input.mode;
+        if(input.visibility!==undefined)s.visibility=lobbyVisibility(input.visibility);
+        if(input.password!==undefined){
+          if(updatedPassword===undefined)updatedPassword=await newLobbyPassword(input.password);
+          s.passwordHash=updatedPassword;
+        }
         if(isDrawing(s))await setupDrawingStorage(db);
         changed=true;break;
       case "drawing-reveal":

@@ -246,13 +246,21 @@
       <div id="mp-entrance" class="mp-card">
         <div class="mp-entry-grid">
           <div class="mp-create-choice"><h3>Create a lobby</h3><button id="mp-create" class="mp-button" type="button">Create lobby</button></div>
-          <form id="mp-join-form"><h3>Join a lobby</h3><label for="mp-join-name">Your nickname<input id="mp-join-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label><label for="mp-join-code">Lobby code<input id="mp-join-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" required></label><button id="mp-join" class="mp-button" type="submit">Join lobby</button></form>
+          <form id="mp-join-form"><h3>Join a lobby</h3><label for="mp-join-name">Your nickname<input id="mp-join-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label><label for="mp-join-code">Lobby code<input id="mp-join-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" required></label><label for="mp-join-password">Lobby password (if required)<input id="mp-join-password" type="password" maxlength="64" autocomplete="off"></label><button id="mp-join" class="mp-button" type="submit">Join lobby</button></form>
+        </div>
+        <button id="mp-browse" class="mp-button secondary" type="button" aria-controls="mp-public-lobbies">Browse public lobbies</button>
+        <div id="mp-public-lobbies" hidden>
+          <p id="mp-public-status" role="status"></p>
+          <ul id="mp-public-list"></ul>
         </div>
       </div>
       <form id="mp-create-form" class="mp-card mp-create-settings" hidden>
         <h3>Lobby settings</h3>
         <div class="mp-settings-grid">
           <label for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label>
+          <label for="mp-visibility">Visibility<select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></label>
+          <label for="mp-create-password"><span id="mp-password-label">Lobby password (optional)</span><input id="mp-create-password" type="password" maxlength="64" autocomplete="new-password"></label>
+          <label id="mp-remove-password-label" hidden><input id="mp-remove-password" type="checkbox"> Remove lobby password</label>
           <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></label>

@@ -32,7 +32,8 @@ export async function onRequest({request, env}) {
       reading ? 16000 : drafting ? 2400 : 300, 300);
     if (limit) return limit;
     const joining = ["create", "join"].includes(input.action);
-    const playerLimit = joining ? await rateLimit(db, request, "mp-join", 30, 300)
+    const playerLimit = input.action === "list" ? await rateLimit(db, request, "mp-list", 60, 300)
+      : joining ? await rateLimit(db, request, "mp-join", 30, 300)
       : await rateLimitSession(db, reading ? "mp-player-read" : drafting ? "mp-player-draft" : "mp-player-action",
         input.token, reading ? 1500 : 180, 300);
     if (playerLimit) return playerLimit;
