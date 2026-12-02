@@ -45,7 +45,7 @@ test("Lobby creation/joining authenticates private seats and never publishes the
   assert.equal((await call(db,{action:"join",code:host.code,name:"host"})).status,409);
   assert.equal((await call(db,{action:"join",code:host.code,name:"<script>"})).status,400);
   assert.equal((await call(db,{action:"create",mode:"fake",name:"Player"})).status,400);
-  assert.equal((await call(db,{action:"create",mode:"speed",name:"x".repeat(41)})).status,400);
+  assert.equal((await call(db,{action:"create",mode:"speed",name:"x".repeat(65)})).status,400);
   assert.equal(created.room.phase,"waiting");
 });
 
@@ -411,7 +411,7 @@ test("Blank nicknames create unique Community identities and authenticated rejoi
   assert.ok(guests.every(guest=>guest.status===200));
   const state=(await loadRoom(db,code,BASE)).state;
   assert.equal(new Set(state.players.map(p=>p.name.toLowerCase())).size,8);
-  assert.ok(state.players.every(p=>/^[\p{L}\p{N} _.-]{1,40}$/u.test(p.name)));
+  assert.ok(state.players.every(p=>/^[\p{L}\p{N} _.'-]{1,64}$/u.test(p.name)));
   const guest=guests[0], original=guest.room.players.find(p=>p.id===guest.me.id).name;
   const resumed=await call(db,{action:"join",code,token:guest.credentials.token,name:""});
   assert.equal(resumed.status,200);
@@ -432,4 +432,18 @@ test("Random naming preserves lobby password checks and explicit nickname valida
   assert.equal(guest.status,200);
   assert.equal(guest.room.players.find(p=>p.id===guest.me.id).name,"Suspicious Jeffrey Winger");
   assert.equal((await call(db,{...join,password:"pop pop"})).status,200);
+});
+
+test("Generated gag names can be reused intact when entering another lobby", async () => {
+  const db=database();
+  const longName="Hector The Well-Endowed in the Darkest Timeline";
+  const created=await call(db,{action:"create",mode:"speed",name:longName});
+  assert.equal(created.status,200);
+  assert.equal(created.room.players[0].name,longName);
+  const joined=await call(db,{action:"join",code:created.room.code,name:"Pierce - That's Nice"});
+  assert.equal(joined.status,200);
+  assert.equal(joined.room.players.find(p=>p.id===joined.me.id).name,"Pierce - That's Nice");
+  const next=await call(db,{action:"create",mode:"speed",name:"Pierce - That's Nice"});
+  assert.equal(next.status,200);
+  assert.equal(next.room.players[0].name,"Pierce - That's Nice");
 });

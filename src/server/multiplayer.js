@@ -1,6 +1,6 @@
 import {EPISODES, secureRandomInt, json} from "./engine.js";
 import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
-import {randomNickname} from "./nicknames.js";
+import {randomNickname, MAX_NICKNAME_LENGTH} from "./nicknames.js";
 import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
 
 import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
@@ -61,7 +61,7 @@ function ensureBuffer(s){
 function nickname(value, existing=[]){
   if(value===undefined || (typeof value==="string" && !value.trim()))return randomNickname(existing);
   const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
-  requireThat(/^[\p{L}\p{N} _.-]{1,40}$/u.test(name),"Choose a nickname of 1–40 letters or numbers.");
+  requireThat(name.length <= MAX_NICKNAME_LENGTH && /^[\p{L}\p{N} _.'-]+$/u.test(name),`Choose a nickname of 1–${MAX_NICKNAME_LENGTH} letters or numbers.`);
   return name;
 }
 const publicWaiting = "json_extract(state,'$.visibility')='public' AND json_extract(state,'$.phase')='waiting'";

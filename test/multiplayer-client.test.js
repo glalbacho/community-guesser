@@ -334,6 +334,6 @@ test("An invitation joins with a blank nickname and remembers the assigned ident
   for(const id of ["mp-name","mp-join-name"]){
     const tag=html.match(new RegExp('<input[^>]*id="'+id+'"[^>]*>'))[0];
     assert.ok(!/\brequired\b/.test(tag));
-    assert.match(tag,/maxlength="40"/);
+    assert.match(tag,/maxlength="64"/);
   }
 });
