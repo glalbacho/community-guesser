@@ -4,7 +4,7 @@
   window.COMMUNITY_MEME_BATTLE_UI = ({cache, now, send, save, isActive}) => {
     const $ = id => document.getElementById("mp-meme-" + id);
     const panel = $("game"), editor = $("editor"), gallery = $("gallery"), awards = $("awards");
-    const preview = $("canvas"), fields = $("fields"), style = $("style"), submit = $("submit");
+    const reroll = $("reroll"), preview = $("canvas"), fields = $("fields"), style = $("style"), submit = $("submit");
     let data, busy = false, key = "", viewKey = "", draft, pictures = [], inputs = [], cards = [], observer;
     let revision = 0, saved = 0, lastSave = 0, saving = false, loading = false, failed = false;
     const details = () => ({match: data.room.match, round: data.meme.id});
@@ -164,7 +164,7 @@
         return;
       }
       panel.hidden = false;
-      const upcoming = m.id + ":" + m.phase + ":" + m.presented + ":" + data.room.phase;
+      const upcoming = m.id + ":" + m.phase + ":" + m.presented + ":" + data.room.phase + ":" + (m.frames[0]?.token ?? "");
       if (upcoming !== viewKey) {
         viewKey = upcoming;
         cache.clear();
@@ -180,13 +180,16 @@
         gallery.classList.toggle("mp-meme-presentation", m.phase === "vote");
         if (m.phase === "create") {
           gallery.replaceChildren();
-          key = m.id;
-          draft = JSON.parse(JSON.stringify(m.own));
+          if (key !== m.id) {
+            key = m.id;
+            draft = JSON.parse(JSON.stringify(m.own));
+            revision = saved = lastSave = 0;
+            style.value = draft.style;
+            buildFields();
+          }
           pictures = [];
+          preview.getContext("2d").clearRect(0, 0, preview.width, preview.height);
           saving = false;
-          revision = saved = lastSave = 0;
-          style.value = draft.style;
-          buildFields();
           loadPreview();
         } else {
           if (data.room.phase === "finished") {
@@ -222,6 +225,9 @@
       inputs.forEach(input => input.disabled = !editable);
       style.disabled = !editable;
       submit.disabled = busy || !editable || !pictures.length || !draft?.captions.some(text => text.top.trim() || text.bottom.trim());
+      reroll.hidden = !data.room.settings.memeReroll || m.phase !== "create";
+      reroll.disabled = busy || !editable || m.rerollsLeft <= 0;
+      reroll.textContent = "Reroll (" + m.rerollsLeft + " left)";
       submit.textContent = m.submitted ? "Submitted" : "Submit meme";
       for (const card of cards) {
         for (const {button, value} of card.buttons) {
@@ -248,6 +254,9 @@
     }
 
     style.addEventListener("change", () => { if (draft) { draft.style = style.value; edit(); } });
+    reroll.addEventListener("click", () => {
+      if (!reroll.disabled && data?.meme.frames[0]) send("meme-reroll", {...details(), frame: data.meme.frames[0].token});
+    });
     submit.addEventListener("click", () => { if (!submit.disabled) send("meme-submit", {...details(), ...draft}); });
     $("retry").addEventListener("click", () => {
       data.meme.frames.forEach(frame => { if (!cache.ready(frame)) cache.forget(frame); });

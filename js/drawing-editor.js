@@ -6,10 +6,11 @@
     if (!ctx) throw new Error("Canvas unavailable");
     canvas.style.touchAction = "none";
     let color = "#000000", size = 5, eraser = false, filling = false, enabled = true, pointer = null, last = null;
+    let shape = "", filled = false, shapeBase = null;
     const history = [];
     const snapshot = () => ctx.getImageData(0,0,canvas.width,canvas.height);
-    function remember() {
-      history.push(snapshot());
+    function remember(image = snapshot()) {
+      history.push(image);
       if (history.length > maxUndo) history.shift();
     }
     function white() {
@@ -64,16 +65,47 @@
       if(history.length>maxUndo)history.shift();
       ctx.putImageData(image,0,0);onChange();
     }
+    function previewShape(end) {
+      ctx.putImageData(shapeBase, 0, 0);
+      let dx = end.x - last.x, dy = end.y - last.y;
+      if (shape === "square" || shape === "circle") {
+        const length = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = dx < 0 ? -length : length;
+        dy = dy < 0 ? -length : length;
+      }
+      const x = Math.min(last.x, last.x + dx), y = Math.min(last.y, last.y + dy);
+      const width = Math.abs(dx), height = Math.abs(dy);
+      if (!width || !height) return false;
+      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.lineWidth = size;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      if (shape === "circle" || shape === "ellipse") {
+        ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+      } else if (shape === "triangle") {
+        ctx.moveTo(x + width / 2, y);
+        ctx.lineTo(x + width, y + height);
+        ctx.lineTo(x, y + height);
+        ctx.closePath();
+      } else {
+        ctx.rect(x, y, width, height);
+      }
+      if (filled) ctx.fill(); else ctx.stroke();
+      return true;
+    }
     function down(e) {
       if(!enabled || pointer!==null || e.button!==0) return;
       e.preventDefault();
       if(filling){fillArea(point(e));return;}
-      remember();pointer=e.pointerId;
-      canvas.setPointerCapture(pointer);last=point(e);stroke(last,last);onChange();
+      pointer=e.pointerId;
+      canvas.setPointerCapture(pointer);last=point(e);
+      if (shape) { shapeBase = snapshot(); return; }
+      remember();stroke(last,last);onChange();
     }
     function move(e) {
       if(e.pointerId!==pointer || !enabled) return;
       e.preventDefault();
+      if (shapeBase) { previewShape(point(e)); return; }
       const samples=e.getCoalescedEvents?.();
       for(const sample of samples?.length ? samples : [e]) {
         const next=point(sample);stroke(last,next);last=next;
@@ -83,6 +115,15 @@
     function finish(e) {
       if(e && e.pointerId!==pointer) return;
       if(pointer===null) return;
+      if (shapeBase) {
+        if (e?.type === "pointerup" && previewShape(point(e))) {
+          remember(shapeBase);
+          onChange();
+        } else {
+          ctx.putImageData(shapeBase, 0, 0);
+        }
+        shapeBase = null;
+      }
       const old=pointer;pointer=null;last=null;
       if(canvas.hasPointerCapture(old)) canvas.releasePointerCapture(old);
     }
@@ -91,24 +132,37 @@
     return {
       setColor(value) { if(/^#[0-9a-f]{6}$/i.test(value)){color=value;eraser=false;} },
       setSize(value) { if(Number.isFinite(value))size=Math.max(1,Math.min(80,value)); },
-      setEraser(value) { eraser=Boolean(value);if(eraser)filling=false; },
-      setFill(value) { filling=Boolean(value);if(filling)eraser=false; },
+      setEraser(value) { eraser=Boolean(value);if(eraser){finish();filling=false;shape="";} },
+      setFill(value) { filling=Boolean(value);if(filling){finish();eraser=false;shape="";} },
+      setShape(value, solid) {
+        finish();
+        shape = value;
+        filled = Boolean(solid);
+        if (shape) eraser = filling = false;
+      },
       setEnabled(value) { enabled=Boolean(value);if(!enabled)finish(); },
       undo() { if(enabled && pointer===null && history.length){ctx.putImageData(history.pop(),0,0);onChange();} },
       clear() { if(enabled && pointer===null){remember();white();onChange();} },
-      reset() { finish();history.length=0;filling=false;eraser=false;white(); },
+      reset() { finish();history.length=0;filling=false;eraser=false;shape="";white(); },
       restore(image) { ctx.drawImage(image,0,0,canvas.width,canvas.height); },
       async exportBlob() {
         const encode = (surface, type, quality) => new Promise((resolve,reject) =>
           surface.toBlob(blob=>blob?resolve(blob):reject(new Error("Drawing export failed.")),type,quality));
+        let surface = canvas;
+        if (shapeBase) {
+          surface = document.createElement("canvas");
+          surface.width = canvas.width;
+          surface.height = canvas.height;
+          surface.getContext("2d").putImageData(shapeBase, 0, 0);
+        }
         for(const quality of [0.85,0.55]){
-          const blob=await encode(canvas,"image/webp",quality);
+          const blob=await encode(surface,"image/webp",quality);
           if(blob.size<=256*1024)return blob;
           if(blob.type!=="image/webp")break;
         }
         const small=document.createElement("canvas");
         small.width=320;small.height=180;
-        small.getContext("2d",{alpha:false}).drawImage(canvas,0,0,small.width,small.height);
+        small.getContext("2d",{alpha:false}).drawImage(surface,0,0,small.width,small.height);
         return encode(small,"image/png");
       },
       destroy() { finish();Object.entries(listeners).forEach(([name,fn])=>canvas.removeEventListener(name,fn));history.length=0; }

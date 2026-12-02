@@ -26,7 +26,8 @@ function settingsFrom(input={}){
   const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,
     survivalLives:input.survivalLives??3,survivalTime:input.survivalTime??15,memeRounds:input.memeRounds??3,
-    captionTime:input.captionTime??90,memeFrames:input.memeFrames??1,sameMemeFrames:input.sameMemeFrames??false,drawingRounds:input.drawingRounds??3,drawingTime:input.drawingTime??60,decreasingTime:input.decreasingTime===true};
+    captionTime:input.captionTime??90,memeFrames:input.memeFrames??1,sameMemeFrames:input.sameMemeFrames??false,
+    memeReroll:input.memeReroll??false,memeRerollLimit:input.memeRerollLimit??3,drawingRounds:input.drawingRounds??3,drawingTime:input.drawingTime??60,decreasingTime:input.decreasingTime===true};
   requireThat(["points","rounds"].includes(settings.winCondition),"Choose a points goal or a round limit.");
   requireThat(Number.isInteger(settings.targetScore)&&settings.targetScore>=1&&settings.targetScore<=100,"Choose a points goal between 1 and 100.");
   requireThat(Number.isInteger(settings.rounds)&&settings.rounds>=1&&settings.rounds<=100,"Choose between 1 and 100 rounds.");
@@ -34,6 +35,8 @@ function settingsFrom(input={}){
   requireThat(Number.isInteger(settings.memeRounds)&&settings.memeRounds>=1&&settings.memeRounds<=10,"Choose between 1 and 10 meme rounds.");
   requireThat(Number.isInteger(settings.captionTime)&&settings.captionTime>=30&&settings.captionTime<=300,"Choose between 30 and 300 seconds to create a meme.");
   requireThat(typeof settings.sameMemeFrames==="boolean","Choose shared or different frames.");
+  requireThat(typeof settings.memeReroll==="boolean","Choose whether rerolls are enabled.");
+  requireThat(Number.isInteger(settings.memeRerollLimit)&&settings.memeRerollLimit>=1&&settings.memeRerollLimit<=10,"Choose 1–10 rerolls per round.");
   requireThat([1,4].includes(settings.memeFrames),"Choose one frame or a four-frame comic.");
   requireThat(Number.isInteger(settings.drawingRounds)&&settings.drawingRounds>=1&&settings.drawingRounds<=10,"Choose 1–10 drawing rounds.");
   requireThat(Number.isInteger(settings.drawingTime)&&settings.drawingTime>=15&&settings.drawingTime<=300,"Choose 15–300 seconds.");
@@ -257,7 +260,7 @@ function drawingAction(s, p, input, upload, at) {
 }
 async function perform(db,input,at,upload){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
   const code=typeof input.code==="string"?input.code.trim().toUpperCase():"";
   requireThat(validCode(code),"Enter the six-character lobby code.");
@@ -346,7 +349,7 @@ async function perform(db,input,at,upload){
         }
         changed=true;break;
       }
-      case "meme-draft":case "meme-submit":case "meme-vote":case "meme-favorite":
+      case "meme-draft":case "meme-submit":case "meme-reroll":case "meme-vote":case "meme-favorite":
         requireThat(s.mode==="memeBattle","This lobby is not playing Meme Battle.");
         memeAction(s,p,input,at);changed=true;break;
       case "drawing-draft":case "drawing-submit":

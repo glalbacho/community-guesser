@@ -18,12 +18,33 @@ function shuffle(items) {
   }
   return items;
 }
-export function beginMemeRound(s, at) {
-  const people = players(s), count = s.settings.memeFrames, shared = s.settings.sameMemeFrames;
-  const images = shuffle(EPISODES.slice()).slice(0, count * (shared ? 1 : people.length)).map(episode => {
+function randomFrames(episodes, count) {
+  return shuffle(episodes.slice()).slice(0, count).map(episode => {
     const list = COMMUNITY_FRAME_NUMBERS[episode];
     return {token: crypto.randomUUID(), episode, frame: list[secureRandomInt(list.length)]};
   });
+}
+function rerollsLeft(s, id) {
+  return s.settings.memeReroll ? s.settings.memeRerollLimit - (s.meme.rerolls?.[id]?.count ?? 0) : 0;
+}
+function rerollFrames(s, p, input) {
+  const m = s.meme;
+  check(rerollsLeft(s, p.id) > 0, "No rerolls left this round.", 409);
+  const current = assignedFrames(m, p.id);
+  check(input.frame === current[0], "These frames have already changed.", 409);
+  const rerolls = m.rerolls ??= {};
+  const history = rerolls[p.id] ??= {count: 0, previous: []};
+  const blocked = new Set([...history.previous, ...current]);
+  const episodes = new Set(s.sequence.filter(frame => blocked.has(frame.token)).map(frame => frame.episode));
+  const images = randomFrames(EPISODES.filter(episode => !episodes.has(episode)), current.length);
+  s.sequence.push(...images);
+  history.count++;
+  history.previous.push(...current);
+  (m.framesByAuthor ??= {})[p.id] = images.map(frame => frame.token);
+}
+export function beginMemeRound(s, at) {
+  const people = players(s), count = s.settings.memeFrames, shared = s.settings.sameMemeFrames;
+  const images = randomFrames(EPISODES, count * (shared ? 1 : people.length));
   const framesByAuthor = Object.fromEntries(people.map((p, i) => [
     p.id, images.slice(shared ? 0 : i * count, shared ? count : (i + 1) * count).map(frame => frame.token)
   ]));
@@ -128,9 +149,10 @@ export function memeAction(s, p, input, at) {
   const m = s.meme;
   check(s.phase === "playing" && m, "The meme game is not running.", 409);
   check(input.match === s.match && input.round === m.id, "That meme round has already ended.", 409);
-  if (input.action === "meme-draft" || input.action === "meme-submit") {
+  if (["meme-draft", "meme-submit", "meme-reroll"].includes(input.action)) {
     check(m.phase === "create" && at >= m.startsAt && at < m.endsAt, "The creation time has ended.", 409);
     check(!m.submitted.includes(p.id), "Your meme is already submitted.", 409);
+    if (input.action === "meme-reroll") { rerollFrames(s, p, input); return; }
     const draft = draftFrom(input, s.settings.memeFrames);
     if (input.action === "meme-submit") check(hasText(draft), "Add at least one caption before submitting.");
     m.drafts[p.id] = draft;
@@ -179,6 +201,7 @@ export function publicMeme(s, p, frameLink) {
   }) : [];
   return {
     id: m.id, number: m.number, total: s.settings.memeRounds, phase: m.phase, startsAt: m.startsAt, endsAt: m.endsAt,
+    rerollsLeft: rerollsLeft(s, p.id),
     frames: m.phase === "create" ? assignedFrames(m, p.id).map(frameLink) : [],
     own: m.drafts[p.id] || {captions: Array.from({length: s.settings.memeFrames}, () => ({top: "", bottom: ""})), style: "impact"},
     submitted: m.submitted.includes(p.id), submittedCount: players(s).filter(p => m.submitted.includes(p.id)).length,

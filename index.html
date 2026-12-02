@@ -268,6 +268,8 @@
             <label for="mp-caption-time">Creation time (seconds)<input id="mp-caption-time" type="number" min="30" max="300" step="1" value="90" disabled required></label>
             <label for="mp-meme-frames">Layout<select id="mp-meme-frames" disabled><option value="1">Single frame</option><option value="4">Four-frame comic</option></select></label>
             <label class="mp-checkbox"><input id="mp-meme-shared" type="checkbox" disabled> Same frames for everyone</label>
+            <label class="mp-checkbox"><input id="mp-meme-reroll-enabled" type="checkbox" disabled> Allow frame rerolls</label>
+            <label id="mp-meme-reroll-setting" for="mp-meme-reroll-limit" hidden>Rerolls per round<input id="mp-meme-reroll-limit" type="number" min="1" max="10" value="3" required disabled></label>
           </div>
           <div id="mp-drawing-settings" class="mp-settings-grid" hidden>
             <label for="mp-drawing-rounds"><span id="mp-drawing-rounds-label">Drawing rounds</span><input id="mp-drawing-rounds" type="number" min="1" max="10" step="1" value="3" disabled required></label>
@@ -304,7 +306,7 @@
         <button id="mp-meme-retry" class="mp-button secondary" type="button" hidden>Retry loading images</button>
         <div id="mp-meme-editor" class="mp-meme-editor">
           <canvas id="mp-meme-canvas" class="mp-meme-canvas" aria-label="Your meme preview"></canvas>
-          <div class="mp-meme-controls"><label for="mp-meme-style">Caption style<select id="mp-meme-style"><option value="impact">Classic meme</option><option value="bars">White bars</option></select></label><div id="mp-meme-fields"></div><button id="mp-meme-submit" class="mp-button" type="button">Submit meme</button></div>
+          <div class="mp-meme-controls"><label for="mp-meme-style">Caption style<select id="mp-meme-style"><option value="impact">Classic meme</option><option value="bars">White bars</option></select></label><div id="mp-meme-fields"></div><button id="mp-meme-reroll" class="mp-button secondary" type="button" hidden>Reroll</button><button id="mp-meme-submit" class="mp-button" type="button">Submit meme</button></div>
         </div>
         <div id="mp-meme-gallery" class="mp-meme-gallery" hidden></div>
         <div id="mp-meme-results" hidden>
@@ -335,6 +337,9 @@
                   <div id="mp-drawing-palette" class="mp-drawing-palette" aria-label="Color palette"></div>
                   <button id="mp-drawing-pipette" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eyedropper" title="Eyedropper"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 7 4 4"/><path d="m15 5 2-2a3 3 0 0 1 4 4l-2 2"/><path d="m12 6 6 6"/><path d="m13 7-9 9v4h4l9-9"/><path d="m4 20-1 1"/></svg></button>
                   <label>Brush size <input id="mp-drawing-size" type="range" min="1" max="40" value="5"></label>
+                  <button id="mp-drawing-pencil" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="true" aria-label="Pencil" title="Pencil"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 21 1-5L16 4a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8 20l-5 1ZM14 6l4 4"/></svg></button>
+                  <label>Shape <select id="mp-drawing-shape"><option value="">Choose shape</option><option value="circle">Circle</option><option value="ellipse">Oval</option><option value="square">Square</option><option value="rectangle">Rectangle</option><option value="triangle">Triangle</option></select></label>
+                  <label id="mp-drawing-filled-option" hidden><input id="mp-drawing-filled" type="checkbox"> Filled shape</label>
                   <button id="mp-drawing-fill" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Fill bucket" title="Fill bucket"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 9-9 9 9-8.3 8.3a1 1 0 0 1-1.4 0L3 12Z"/><path d="M3 12h18M7 2l6 6"/><path d="M21 15c-1.2 1.6-2 2.5-2 3.5a2 2 0 0 0 4 0c0-1-.8-1.9-2-3.5Z" fill="currentColor" stroke="none"/></svg></button>
                   <button id="mp-drawing-eraser" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 8.5-8.5a2 2 0 0 1 2.8 0l6.2 6.2a2 2 0 0 1 0 2.8L12 21H8l-5-5a2.8 2.8 0 0 1 0-4Z"/><path d="m7 8 9 9M12 21h9"/></svg></button>
                   <button id="mp-drawing-undo" class="mp-button secondary" type="button">Undo</button>

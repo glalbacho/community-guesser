@@ -84,7 +84,11 @@ async function pair(mode="speed",settings={}){
   const db=database(),clock={at:Date.now()};
   const host=client(db,clock);host.node("mp-name").value="Host";host.node("mp-create-mode").value=mode;
   await host.event("mp-create","click");await host.event("mp-create-mode","change");
-  for(const [id,value] of Object.entries(settings))host.node(id).value=String(value);
+  for(const [id,value] of Object.entries(settings)){
+    if(typeof value==="boolean")host.node(id).checked=value;
+    else host.node(id).value=String(value);
+  }
+  await host.event("mp-meme-reroll-enabled","change");
   await host.event("mp-create-form","submit");
   const code=host.node("mp-code").textContent;
   assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/);
@@ -290,4 +294,21 @@ test("Only the current host sees the lobby mode and settings controls",async()=>
   await guest.pulse();
   for(const id of controls)assert.equal(guest.node(id).hidden,false);
   assert.equal(guest.node("mp-mode").disabled,false);
+});
+
+test("Meme Battle displays the reroll count and preserves the local caption while loading a new frame", async () => {
+  const h = await pair("memeBattle", {"mp-meme-reroll-enabled": true});
+  const first = await begin(h);
+  const reroll = h.host.node("mp-meme-reroll");
+  assert.equal(reroll.hidden, false);
+  assert.match(reroll.textContent, /3 left/);
+  const field = h.host.node("mp-meme-fields").children[0].children[1].children[0];
+  field.value = "Keep this caption";
+  field.events.get("input")();
+  await h.host.event("mp-meme-reroll", "click");
+  await settle();
+  assert.match(reroll.textContent, /2 left/);
+  assert.equal(h.host.node("mp-meme-fields").children[0].children[1].children[0].value, "Keep this caption");
+  const after = (await loadRoom(h.db, h.code, h.clock.at)).state;
+  assert.notDeepEqual(after.meme.framesByAuthor[first.host], first.meme.framesByAuthor[first.host]);
 });

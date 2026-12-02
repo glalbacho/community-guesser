@@ -143,7 +143,7 @@
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
     rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
       :s.mode==="survival"?settings.survivalLives+" starting lives · "+settings.survivalTime+" seconds per round · a wrong or missing guess costs one life."
-      :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same frames for everyone":"different frames for each player")+"."
+      :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same starting frames":"different starting frames")+(settings.memeReroll?" · "+settings.memeRerollLimit+" rerolls per round":"")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
     const historyPanel=$("mp-speed-history"), historyList=$("mp-history-list"), history=s.speedHistory||[];
@@ -323,7 +323,9 @@
     $("mp-survival-lives").disabled=$("mp-survival-time").disabled=!survival;
     $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
     winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=!timed;
-    for(const id of ["mp-meme-rounds","mp-caption-time","mp-meme-frames","mp-meme-shared"])$(id).disabled=!meme;
+    for(const id of ["mp-meme-rounds","mp-caption-time","mp-meme-frames","mp-meme-shared","mp-meme-reroll-enabled"])$(id).disabled=!meme;
+    const reroll=meme&&$("mp-meme-reroll-enabled").checked;
+    $("mp-meme-reroll-setting").hidden=$("mp-meme-reroll-limit").disabled=!reroll;
     $("mp-drawing-settings").hidden=!drawing;
     $("mp-drawing-rounds").disabled=$("mp-drawing-time").disabled=!drawing;
     $("mp-decreasing-option").hidden=$("mp-decreasing-time").disabled=!copy;
@@ -333,6 +335,7 @@
   }
   $("mp-create").addEventListener("click",()=>{
     if(busy)return;configuring=true;winCondition.value="rounds";goalLimit.value="10";
+    $("mp-meme-reroll-enabled").checked=false;$("mp-meme-reroll-limit").value="3";
     $("mp-survival-lives").value="3";$("mp-survival-time").value="15";report("");updateDraftSettings();render();name.focus();
   });
   $("mp-edit-settings").addEventListener("click",()=>{
@@ -340,6 +343,7 @@
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
     winCondition.value=s.winCondition;goalLimit.value=s.winCondition==="rounds"?s.rounds:s.targetScore;duration.value=s.duration;
     $("mp-survival-lives").value=s.survivalLives;$("mp-survival-time").value=s.survivalTime;
+    $("mp-meme-reroll-enabled").checked=s.memeReroll;$("mp-meme-reroll-limit").value=s.memeRerollLimit;
     $("mp-meme-rounds").value=s.memeRounds;$("mp-caption-time").value=s.captionTime;$("mp-meme-frames").value=s.memeFrames;$("mp-meme-shared").checked=s.sameMemeFrames;
     $("mp-drawing-rounds").value=s.drawingRounds;$("mp-drawing-time").value=s.drawingTime;$("mp-decreasing-time").checked=s.decreasingTime;
     updateDraftSettings();render();
@@ -348,6 +352,7 @@
     configuring=false;editing=false;report("");render();
   });
   createMode.addEventListener("change",updateDraftSettings);
+  $("mp-meme-reroll-enabled").addEventListener("change",updateDraftSettings);
   winCondition.addEventListener("change",updateDraftSettings);
   createSettings.addEventListener("submit",event=>{
     event.preventDefault();if(busy)return;
@@ -359,7 +364,8 @@
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
       ...(createMode.value==="survival"?{survivalLives:Number($("mp-survival-lives").value),survivalTime:Number($("mp-survival-time").value)}:{}),
-      ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked}:{}),
+      ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked,
+        memeReroll:!!$("mp-meme-reroll-enabled").checked,memeRerollLimit:$("mp-meme-reroll-limit").disabled?3:Number($("mp-meme-reroll-limit").value)}:{}),
       ...(isDrawing(createMode.value)?{drawingRounds:Number($("mp-drawing-rounds").value),drawingTime:Number($("mp-drawing-time").value),
         decreasingTime:createMode.value==="copyFrame"&&!!$("mp-decreasing-time").checked}:{})}});
   });

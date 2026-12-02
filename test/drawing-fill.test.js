@@ -43,3 +43,44 @@ test("Fill bucket can color the whole blank canvas, including its edges",()=>{
   editor.setFill(true);editor.setColor("#0088ff");click(6,4);
   for(let y=0;y<5;y++)for(let x=0;x<7;x++)assert.deepEqual(get(x,y),[0,136,255]);
 });
+
+test("Dragging a shape previews it, commits it on release, and adds one undo step", () => {
+  const drawn = [], listeners = new Map(), base = {};
+  const ctx = {
+    fillRect(){},
+    getImageData(){return base;},
+    putImageData(image){assert.equal(image, base); drawn.push("restore");},
+    beginPath(){},
+    rect(...args){drawn.push(args);},
+    ellipse(...args){drawn.push(args.slice(0, 4));},
+    fill(){drawn.push("fill");},
+    stroke(){drawn.push("stroke");}
+  };
+  const canvas = {
+    width: 100, height: 100, style: {}, getContext: () => ctx,
+    getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 100}),
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    setPointerCapture(){}, hasPointerCapture(){return false;}
+  };
+  const window = {};
+  vm.runInNewContext(source, {window});
+  let changes = 0;
+  const editor = window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: () => changes++});
+  const send = (type, clientX, clientY) =>
+    listeners.get(type)({type, clientX, clientY, button: 0, pointerId: 1, preventDefault(){}});
+  editor.setShape("square", false);
+  send("pointerdown", 10, 10);
+  send("pointermove", 20, 35);
+  assert.deepEqual(drawn.slice(-2), [[10, 10, 25, 25], "stroke"]);
+  assert.equal(changes, 0);
+  send("pointerup", 20, 35);
+  assert.equal(changes, 1);
+  editor.undo();
+  assert.equal(drawn.at(-1), "restore");
+  editor.undo();
+  assert.equal(changes, 2);
+  editor.setShape("circle", true);
+  send("pointerdown", 10, 10);
+  send("pointerup", 20, 30);
+  assert.deepEqual(drawn.slice(-2), [[20, 20, 10, 10], "fill"]);
+});

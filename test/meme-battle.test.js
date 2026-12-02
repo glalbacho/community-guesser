@@ -151,3 +151,41 @@ test("Creation expiry publishes saved captions, late polls catch up and empty ro
     assert.equal((await call(empty.db, {action: "create", name: "Invalid", mode: "memeBattle", settings})).status, 400);
   }
 });
+
+test("Reroll replaces a player's comic without repeating frames, changing the deadline, or discarding captions", async () => {
+  const g = await game({memeFrames: 4, sameMemeFrames: true, memeReroll: true});
+  const initial = g.state.meme.frames;
+  assert.equal(g.state.meme.rerollsLeft, 3);
+  assert.equal((await action(g, g.host, "meme-draft", caption("Keep this", 4))).status, 200);
+  let current = initial;
+  const seen = new Set(initial.map(frame => frame.token));
+  for (let i = 0; i < 3; i++) {
+    const changed = await action(g, g.host, "meme-reroll", {frame: current[0].token});
+    assert.equal(changed.status, 200);
+    assert.equal(changed.meme.rerollsLeft, 2 - i);
+    assert.equal(changed.meme.endsAt, g.state.meme.endsAt);
+    assert.equal(changed.meme.own.captions[0].top, "Keep this");
+    assert.equal(changed.meme.frames.length, 4);
+    for (const frame of changed.meme.frames) {
+      assert.ok(!seen.has(frame.token));
+      seen.add(frame.token);
+    }
+    const room = (await loadRoom(g.db, g.host.code, g.t)).state;
+    for (const frame of current) assert.equal(allowedFrame(room, frame.token, g.t, g.host.token), null);
+    assert.equal((await action(g, g.host, "meme-reroll", {frame: current[0].token})).status, 409);
+    current = changed.meme.frames;
+  }
+  assert.equal((await action(g, g.host, "meme-reroll", {frame: current[0].token})).status, 409);
+  assert.deepEqual((await action(g, g.people[1], "state")).meme.frames, initial);
+  await submitAll(g);
+  assert.equal(g.state.meme.phase, "vote");
+});
+
+test("Rerolls are opt-in and honor a lobby's custom limit", async () => {
+  for (const memeReroll of [false, true]) {
+    const g = await game({memeReroll, memeRerollLimit: 1});
+    const result = await action(g, g.host, "meme-reroll", {frame: g.state.meme.frames[0].token});
+    assert.equal(result.status, memeReroll ? 200 : 409);
+    if (memeReroll) assert.equal(result.meme.rerollsLeft, 0);
+  }
+});
