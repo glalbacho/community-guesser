@@ -314,3 +314,26 @@ test("Meme Battle displays the reroll count and preserves the local caption whil
   assert.notDeepEqual(after.meme.framesByAuthor[first.host], first.meme.framesByAuthor[first.host]);
 });
 
+
+test("An invitation joins with a blank nickname and remembers the assigned identity", async () => {
+  const h=await pair();
+  const guest=client(h.db,h.clock,{code:h.code});
+  assert.equal(guest.node("mp-join-code").value,h.code);
+  assert.equal(guest.node("mp-join-name").value,"");
+  await guest.event("mp-join-form","submit");
+  assert.equal(guest.node("mp-entrance").hidden,true);
+  const generated=guest.node("mp-join-name").value;
+  assert.ok(generated.length>0);
+  assert.equal(guest.storage.get("community-guesser-mp-name"),generated);
+  const token=guest.storage.get("community-guesser-mp-member-v1:"+h.code);
+  assert.ok(token);
+  const again=client(h.db,h.clock,{code:h.code,storage:guest.storage});
+  await again.activate(true);
+  assert.equal(again.node("mp-join-name").value,generated);
+  assert.equal(again.storage.get("community-guesser-mp-member-v1:"+h.code),token);
+  for(const id of ["mp-name","mp-join-name"]){
+    const tag=html.match(new RegExp('<input[^>]*id="'+id+'"[^>]*>'))[0];
+    assert.ok(!/\brequired\b/.test(tag));
+    assert.match(tag,/maxlength="40"/);
+  }
+});

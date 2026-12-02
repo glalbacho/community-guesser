@@ -321,7 +321,7 @@
     }
     if(!code&&routeCode())return activate(true,routeCode());
     if(code&&token)poll();
-    else if(code)report("Choose a nickname to join lobby "+code+".");
+    else if(code)report("Join lobby "+code+". Leave your nickname blank for a random Community name.");
     timer=setInterval(poll,1000);clockTimer=setInterval(updateClock,100);
     render();
   }
@@ -405,8 +405,7 @@
         button.addEventListener("click",()=>{
           if(joinCode.value!==room.code)joinPassword.value="";
           joinCode.value=room.code;
-          if(!joinName.value.trim())joinName.focus();
-          else if(room.locked)joinPassword.focus();
+          if(room.locked)joinPassword.focus();
           else $("mp-join").focus();
         });
         row.append(button);publicList.append(row);
@@ -455,3 +454,4 @@
   updateDraftSettings();
   activate(!view.hidden,routeCode());
 })();
+

@@ -1,5 +1,6 @@
 import {EPISODES, secureRandomInt, json} from "./engine.js";
 import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
+import {randomNickname} from "./nicknames.js";
 import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
 
 import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
@@ -57,9 +58,10 @@ function ensureBuffer(s){
     s.sequence.push(...more);
   }
 }
-function nickname(value){
+function nickname(value, existing=[]){
+  if(value===undefined || (typeof value==="string" && !value.trim()))return randomNickname(existing);
   const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
-  requireThat(/^[\p{L}\p{N} _.-]{1,20}$/u.test(name),"Choose a nickname of 1–20 letters or numbers.");
+  requireThat(/^[\p{L}\p{N} _.-]{1,40}$/u.test(name),"Choose a nickname of 1–40 letters or numbers.");
   return name;
 }
 const publicWaiting = "json_extract(state,'$.visibility')='public' AND json_extract(state,'$.phase')='waiting'";
@@ -324,7 +326,6 @@ async function perform(db,input,at,upload){
     const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
     let changed=false,extra={},drawingWrite;
     if(input.action==="join"&&!p){
-      const name=nickname(input.name);
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
       if(s.passwordHash && verifiedPassword!==s.passwordHash.hash){
         await checkLobbyPassword(input.password,s.passwordHash);
@@ -333,6 +334,7 @@ async function perform(db,input,at,upload){
       // Long-disconnected seats do not permanently fill a waiting lobby.
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
       requireThat(s.players.length<8,"This lobby is full.",409);
+      const name=nickname(input.name,s.players.map(p=>p.name));
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
       p=player(name,at);s.players.push(p);changed=true;
     }
@@ -491,3 +493,4 @@ export function allowedFrame(state,token,at=Date.now(),credential){
     :Math.max(0,...state.players.map(p=>p.index));
   return state.sequence.slice(0,index+1+PREFETCH_COUNT).find(frame=>frame.token===token)||null;
 }
+

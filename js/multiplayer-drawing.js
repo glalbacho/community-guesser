@@ -75,7 +75,8 @@
       editor?.setColor(value);
       if(activeTool==="eraser")selectTool("pencil");
     }
-    for(const value of ["#000000","#ffffff","#808080","#e53935","#ff9800","#fdd835","#43a047","#00acc1","#1e88e5","#673ab7","#ec407a","#795548","#f5c69c","#263238"]){const b=document.createElement("button");b.type="button";b.className="mp-swatch";b.style.backgroundColor=value;b.title=value;b.setAttribute("aria-label",value);b.addEventListener("click",()=>selectColor(value));$("palette").append(b);}
+    // Neutral/earth tones above; spectrum colors run red to violet below.
+    for(const value of ["#000000","#263238","#808080","#ffffff","#795548","#f5c69c","#ec407a","#e53935","#ff9800","#fdd835","#43a047","#00acc1","#1e88e5","#673ab7"]){const b=document.createElement("button");b.type="button";b.className="mp-swatch";b.style.backgroundColor=value;b.title=value;b.setAttribute("aria-label",value);b.addEventListener("click",()=>selectColor(value));$("palette").append(b);}
     pipette.addEventListener("click",()=>pickMode(!picking));
     sourceImage.addEventListener("pointerdown",e=>{if(!picking||tools.disabled||!sourceImage.naturalWidth)return;e.preventDefault();const r=sourceImage.getBoundingClientRect(),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,scale=Math.min(r.width/w,r.height/h),x=Math.floor((e.clientX-r.left-(r.width-w*scale)/2)/scale),y=Math.floor((e.clientY-r.top-(r.height-h*scale)/2)/scale);if(x<0||y<0||x>=w||y>=h)return;try{const c=document.createElement("canvas");c.width=c.height=1;const ctx=c.getContext("2d");ctx.drawImage(sourceImage,x,y,1,1,0,0,1,1);const rgb=ctx.getImageData(0,0,1,1).data;selectColor("#"+Array.from(rgb.slice(0,3),v=>v.toString(16).padStart(2,"0")).join(""));pickMode(false);}catch(_){error="Could not sample this image.";}});
     function change() { revision++; error = ""; }

@@ -66,7 +66,7 @@
 /* Drawing beta: larger work surface and consistent color controls. */
 .multiplayer-view:has(#mp-drawing-game:not([hidden])){width:min(1500px,calc(100% - 24px))}
 .mp-drawing-work{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
-.mp-drawing-palette{display:flex;flex-wrap:wrap;gap:5px;max-width:360px}
+.mp-drawing-palette{display:grid;grid-template-columns:repeat(7,32px);gap:5px;flex-shrink:0}
 .mp-drawing-tools .mp-swatch{width:32px;height:32px;border:2px solid #aeb8c7;border-radius:5px;cursor:pointer;padding:0}
 .multiplayer-view #mp-drawing-color{width:100px;padding:8px;font-family:monospace}
 #mp-drawing-source-image.mp-picking{cursor:crosshair;outline:2px solid #accdf7;touch-action:none}

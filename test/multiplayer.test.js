@@ -45,7 +45,7 @@ test("Lobby creation/joining authenticates private seats and never publishes the
   assert.equal((await call(db,{action:"join",code:host.code,name:"host"})).status,409);
   assert.equal((await call(db,{action:"join",code:host.code,name:"<script>"})).status,400);
   assert.equal((await call(db,{action:"create",mode:"fake",name:"Player"})).status,400);
-  assert.equal((await call(db,{action:"create",mode:"speed",name:"x".repeat(21)})).status,400);
+  assert.equal((await call(db,{action:"create",mode:"speed",name:"x".repeat(41)})).status,400);
   assert.equal(created.room.phase,"waiting");
 });
 
@@ -399,4 +399,37 @@ test("Only joinable public lobbies are listed and locked rooms require their pas
   assert.equal((await call(db,{...join,name:"New guest"})).status,200);
   assert.equal((await call(db,{...host,action:"start"})).status,200);
   assert.deepEqual((await list()).rooms,[]);
+});
+
+
+test("Blank nicknames create unique Community identities and authenticated rejoining keeps them", async () => {
+  const db=database();
+  const created=await call(db,{action:"create",mode:"speed",name:"   "});
+  assert.equal(created.status,200);
+  const code=created.room.code;
+  const guests=await Promise.all(Array.from({length:7},(_,i)=>call(db,{action:"join",code,...(i%2?{name:" \t "}:{})})));
+  assert.ok(guests.every(guest=>guest.status===200));
+  const state=(await loadRoom(db,code,BASE)).state;
+  assert.equal(new Set(state.players.map(p=>p.name.toLowerCase())).size,8);
+  assert.ok(state.players.every(p=>/^[\p{L}\p{N} _.-]{1,40}$/u.test(p.name)));
+  const guest=guests[0], original=guest.room.players.find(p=>p.id===guest.me.id).name;
+  const resumed=await call(db,{action:"join",code,token:guest.credentials.token,name:""});
+  assert.equal(resumed.status,200);
+  assert.equal(resumed.room.players.find(p=>p.id===resumed.me.id).name,original);
+  assert.equal((await call(db,{action:"join",code})).status,409);
+});
+
+test("Random naming preserves lobby password checks and explicit nickname validation", async () => {
+  const db=database();
+  const room=await call(db,{action:"create",mode:"speed",password:"pop pop"});
+  assert.equal(room.status,200);
+  const join={action:"join",code:room.room.code,name:""};
+  assert.equal((await call(db,join)).status,403);
+  assert.equal((await call(db,{...join,password:"wrong"})).status,403);
+  assert.equal((await call(db,{...join,password:"pop pop",name:42})).status,400);
+  assert.equal((await call(db,{...join,password:"pop pop",name:"<script>"})).status,400);
+  const guest=await call(db,{...join,password:"pop pop",name:"Suspicious Jeffrey Winger"});
+  assert.equal(guest.status,200);
+  assert.equal(guest.room.players.find(p=>p.id===guest.me.id).name,"Suspicious Jeffrey Winger");
+  assert.equal((await call(db,{...join,password:"pop pop"})).status,200);
 });
