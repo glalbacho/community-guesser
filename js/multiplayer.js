@@ -321,7 +321,7 @@
     }
     if(!code&&routeCode())return activate(true,routeCode());
     if(code&&token)poll();
-    else if(code)report("Join lobby "+code+". Leave your nickname blank for a random Community name.");
+    else if(code)report("Join lobby "+code+".");
     timer=setInterval(poll,1000);clockTimer=setInterval(updateClock,100);
     render();
   }
