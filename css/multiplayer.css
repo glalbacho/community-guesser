@@ -49,6 +49,8 @@
 .mp-drawing-work textarea{box-sizing:border-box;border:1px solid #728098;border-radius:8px;background:#222b38;color:#f1f4fa;font:inherit;padding:10px;resize:vertical}
 .mp-drawing-work p,.mp-drawing-results p{overflow-wrap:anywhere;white-space:pre-wrap}
 .mp-drawing-tools{display:flex;min-width:0;flex-wrap:wrap;align-items:center;gap:8px;border:0;padding:10px 0;margin:0}
+.mp-drawing-tool-group{display:flex;box-sizing:border-box;min-width:0;max-width:100%;flex-wrap:wrap;align-items:center;gap:8px}
+.mp-drawing-tool-group+ .mp-drawing-tool-group{border-left:1px solid #65748b;padding-left:8px}
 .mp-drawing-tools label{display:flex;align-items:center;gap:6px;font-size:13px}
 .multiplayer-view .mp-drawing-tools input[type=color]{width:44px;height:44px;padding:5px}
 .multiplayer-view .mp-drawing-tools input[type=range]{width:86px;min-height:44px;padding:0}
@@ -97,3 +99,4 @@
 
 #mp-browse{margin-top:16px}
 #mp-public-list{list-style:none;padding:0;display:grid;gap:8px}
+

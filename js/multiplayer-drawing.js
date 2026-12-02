@@ -51,16 +51,17 @@
 
 
     const pipette=$("pipette"), color=$("color"), fill=$("fill"), pencil=$("pencil");
-    const shape=$("shape"), filled=$("filled");
+    const shapeButtons = Array.from(tools.querySelectorAll("[data-shape]"));
     let revealKey="", picking=false, activeTool="pencil";
-    function selectTool(tool) {
+    function selectTool(tool, shape = "", filled = false) {
       activeTool = tool;
       for (const [button, name] of [[pencil,"pencil"],[eraser,"eraser"],[fill,"fill"]]) {
         button.setAttribute("aria-pressed", String(tool === name));
       }
-      if (tool !== "shape") shape.value = "";
-      $("filled-option").hidden = tool !== "shape";
-      editor?.setShape(shape.value, filled.checked);
+      for (const button of shapeButtons) {
+        button.setAttribute("aria-pressed", String(tool === "shape" && button.dataset.shape === shape && (button.dataset.filled === "true") === filled));
+      }
+      editor?.setShape(tool === "shape" ? shape : "", filled);
       editor?.setEraser(tool === "eraser");
       editor?.setFill(tool === "fill");
       canvas.classList.toggle("mp-erasing", tool === "eraser");
@@ -153,7 +154,7 @@
       if(task.kind==="guess")episode.focus();
       if (task.kind === "draw") {
         editor ??= window.COMMUNITY_DRAWING_EDITOR(canvas, {onChange: change});
-        editor.reset();filled.checked=false;selectTool("pencil");selectColor(color.value);
+        editor.reset();selectTool("pencil");selectColor(color.value);
         if (task.draft) restore(task.draft);
       }
       showSource(task.source);
@@ -323,10 +324,11 @@
     pencil.addEventListener("click", () => selectTool("pencil"));
     eraser.addEventListener("click", () => selectTool(activeTool === "eraser" ? "pencil" : "eraser"));
     fill.addEventListener("click", () => selectTool(activeTool === "fill" ? "pencil" : "fill"));
-    shape.addEventListener("change", () => selectTool(shape.value ? "shape" : "pencil"));
-    filled.addEventListener("change", () => editor?.setShape(shape.value, filled.checked));
+    shapeButtons.forEach(button => button.addEventListener("click", () =>
+      selectTool("shape", button.dataset.shape, button.dataset.filled === "true")));
     $("undo").addEventListener("click", () => editor.undo());
     $("clear").addEventListener("click", () => editor.clear());
     return {render, tick, clear};
   };
 })();
+

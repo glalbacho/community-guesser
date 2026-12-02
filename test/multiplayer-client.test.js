@@ -30,6 +30,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
       removeAttribute(k){attrs.delete(k);if(k==="src")src="";},
       appendChild(child){this.children.push(child);},append(...children){this.children.push(...children);},
       replaceChildren(...children){this.children=children;},
+      querySelectorAll(){return [];},
       addEventListener(type,fn){events.set(type,fn);},
       focus(){document.activeElement=this;},scrollIntoView(){},closest(){return null;},
       get src(){return src;},set src(value){src=value;attrs.set("src",value);if(value)queueMicrotask(()=>events.get("load")?.({}));}
@@ -312,3 +313,4 @@ test("Meme Battle displays the reroll count and preserves the local caption whil
   const after = (await loadRoom(h.db, h.code, h.clock.at)).state;
   assert.notDeepEqual(after.meme.framesByAuthor[first.host], first.meme.framesByAuthor[first.host]);
 });
+

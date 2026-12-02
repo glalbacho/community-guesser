@@ -341,17 +341,29 @@
               <div id="mp-drawing-editor" hidden>
                 <canvas id="mp-drawing-canvas" width="960" height="540" aria-label="Drawing canvas"></canvas>
                 <fieldset id="mp-drawing-tools" class="mp-drawing-tools" aria-label="Drawing tools">
-                  <label>Color <input id="mp-drawing-color" type="text" value="#000000" maxlength="7" size="7" aria-label="Hex color"></label>
-                  <div id="mp-drawing-palette" class="mp-drawing-palette" aria-label="Color palette"></div>
-                  <button id="mp-drawing-pipette" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eyedropper" title="Eyedropper"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 7 4 4"/><path d="m15 5 2-2a3 3 0 0 1 4 4l-2 2"/><path d="m12 6 6 6"/><path d="m13 7-9 9v4h4l9-9"/><path d="m4 20-1 1"/></svg></button>
-                  <label>Brush size <input id="mp-drawing-size" type="range" min="1" max="40" value="5"></label>
-                  <button id="mp-drawing-pencil" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="true" aria-label="Pencil" title="Pencil"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 21 1-5L16 4a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8 20l-5 1ZM14 6l4 4"/></svg></button>
-                  <label>Shape <select id="mp-drawing-shape"><option value="">Choose shape</option><option value="circle">Circle</option><option value="ellipse">Oval</option><option value="square">Square</option><option value="rectangle">Rectangle</option><option value="triangle">Triangle</option></select></label>
-                  <label id="mp-drawing-filled-option" hidden><input id="mp-drawing-filled" type="checkbox"> Filled shape</label>
-                  <button id="mp-drawing-fill" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Fill bucket" title="Fill bucket"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 9-9 9 9-8.3 8.3a1 1 0 0 1-1.4 0L3 12Z"/><path d="M3 12h18M7 2l6 6"/><path d="M21 15c-1.2 1.6-2 2.5-2 3.5a2 2 0 0 0 4 0c0-1-.8-1.9-2-3.5Z" fill="currentColor" stroke="none"/></svg></button>
-                  <button id="mp-drawing-eraser" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 8.5-8.5a2 2 0 0 1 2.8 0l6.2 6.2a2 2 0 0 1 0 2.8L12 21H8l-5-5a2.8 2.8 0 0 1 0-4Z"/><path d="m7 8 9 9M12 21h9"/></svg></button>
-                  <button id="mp-drawing-undo" class="mp-button secondary" type="button">Undo</button>
-                  <button id="mp-drawing-clear" class="mp-button secondary" type="button">Clear</button>
+                  <div class="mp-drawing-tool-group" role="group" aria-label="Colors">
+                    <label>Color <input id="mp-drawing-color" type="text" value="#000000" maxlength="7" size="7" aria-label="Hex color"></label>
+                    <div id="mp-drawing-palette" class="mp-drawing-palette" aria-label="Color palette"></div>
+                  </div>
+                  <div class="mp-drawing-tool-group" role="group" aria-label="Paint tools">
+                    <button id="mp-drawing-pencil" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="true" aria-label="Pencil" title="Pencil"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 21 1-5L16 4a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8 20l-5 1ZM14 6l4 4"/></svg></button>
+                    <button id="mp-drawing-fill" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Fill bucket" title="Fill bucket"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 9-9 9 9-8.3 8.3a1 1 0 0 1-1.4 0L3 12Z"/><path d="M3 12h18M7 2l6 6"/><path d="M21 15c-1.2 1.6-2 2.5-2 3.5a2 2 0 0 0 4 0c0-1-.8-1.9-2-3.5Z" fill="currentColor" stroke="none"/></svg></button>
+                    <button id="mp-drawing-eraser" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 8.5-8.5a2 2 0 0 1 2.8 0l6.2 6.2a2 2 0 0 1 0 2.8L12 21H8l-5-5a2.8 2.8 0 0 1 0-4Z"/><path d="m7 8 9 9M12 21h9"/></svg></button>
+                    <button id="mp-drawing-pipette" class="mp-button secondary mp-tool-icon" type="button" aria-pressed="false" aria-label="Eyedropper" title="Eyedropper"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 7 4 4"/><path d="m15 5 2-2a3 3 0 0 1 4 4l-2 2"/><path d="m12 6 6 6"/><path d="m13 7-9 9v4h4l9-9"/><path d="m4 20-1 1"/></svg></button>
+                    <label>Brush size <input id="mp-drawing-size" type="range" min="1" max="40" value="5"></label>
+                  </div>
+                  <div class="mp-drawing-tool-group" role="group" aria-label="Shapes">
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="ellipse" data-filled="false" aria-pressed="false" aria-label="Oval (outline)" title="Oval (outline)"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg></button>
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="ellipse" data-filled="true" aria-pressed="false" aria-label="Oval (filled)" title="Oval (filled)"><svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg></button>
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="rectangle" data-filled="false" aria-pressed="false" aria-label="Rectangle (outline)" title="Rectangle (outline)"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="1"/></svg></button>
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="rectangle" data-filled="true" aria-pressed="false" aria-label="Rectangle (filled)" title="Rectangle (filled)"><svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="1"/></svg></button>
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="triangle" data-filled="false" aria-pressed="false" aria-label="Triangle (outline)" title="Triangle (outline)"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 22 21H2Z"/></svg></button>
+                    <button class="mp-button secondary mp-tool-icon" type="button" data-shape="triangle" data-filled="true" aria-pressed="false" aria-label="Triangle (filled)" title="Triangle (filled)"><svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 22 21H2Z"/></svg></button>
+                  </div>
+                  <div class="mp-drawing-tool-group" role="group" aria-label="Drawing actions">
+                    <button id="mp-drawing-undo" class="mp-button secondary" type="button">Undo</button>
+                    <button id="mp-drawing-clear" class="mp-button secondary" type="button">Clear</button>
+                  </div>
                 </fieldset>
               </div>
               <label id="mp-drawing-description-label" hidden>Description
@@ -468,3 +480,4 @@
   <script src="js/multiplayer.js"></script>
 </body>
 </html>
+
