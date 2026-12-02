@@ -255,3 +255,22 @@ test("Meme Battle clients create, autosave private captions, restore on reload, 
   assert.match(h.host.node("mp-meme-awards").children[0].children[0].textContent,/Guest.*1 favorite/);
   await h.host.event("mp-reset","click");assert.equal(h.host.node("mp-meme-game").hidden,true);
 });
+
+test("Survival lobby applies custom settings and both clients see the final reveal",async()=>{
+  const h=await pair("survival",{"mp-survival-lives":1,"mp-survival-time":7});
+  assert.match(h.guest.node("mp-rules").textContent,/1 starting lives · 7 seconds/);
+  const s=await begin(h);
+  assert.equal(h.host.frame(),h.guest.frame());
+  await h.host.answer(s.sequence[0].episode);
+  assert.equal(h.host.node("mp-guess").disabled,true);
+  assert.match(h.host.node("mp-answer-status").textContent,/Guess submitted/);
+  assert.equal(h.guest.node("mp-guess").disabled,false);
+  assert.equal(h.host.node("mp-survival-reveal").hidden,true);
+  h.clock.at=s.roundEndsAt;
+  await Promise.all([h.host.pulse(),h.guest.pulse()]);
+  for(const client of [h.host,h.guest]){
+    assert.equal(client.node("mp-survival-reveal").hidden,false);
+    assert.match(client.node("mp-survival-reveal").textContent,/^Round 1:/);
+    assert.equal(client.node("mp-result").textContent,"Host wins!");
+  }
+});

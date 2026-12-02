@@ -253,12 +253,16 @@
         <h3>Lobby settings</h3>
         <div class="mp-settings-grid">
           <label for="mp-name">Your nickname<input id="mp-name" maxlength="20" autocomplete="nickname" placeholder="Nickname" required></label>
-          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
+          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></label>
             <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
           </div>
           <label id="mp-time-settings" for="mp-duration" hidden>Duration (seconds)<input id="mp-duration" type="number" min="15" max="600" step="1" value="90" disabled></label>
+          <div id="mp-survival-settings" class="mp-settings-grid" hidden>
+            <label for="mp-survival-lives">Starting lives<input id="mp-survival-lives" type="number" min="1" max="10" step="1" value="3" disabled required></label>
+            <label for="mp-survival-time">Seconds per round<input id="mp-survival-time" type="number" min="5" max="120" step="1" value="15" disabled required></label>
+          </div>
           <div id="mp-meme-settings" class="mp-settings-grid" hidden>
             <label for="mp-meme-rounds">Rounds<input id="mp-meme-rounds" type="number" min="1" max="10" step="1" value="3" disabled required></label>
             <label for="mp-caption-time">Creation time (seconds)<input id="mp-caption-time" type="number" min="30" max="300" step="1" value="90" disabled required></label>
@@ -276,11 +280,12 @@
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
-        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
+        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
         <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
+        <p id="mp-survival-reveal" class="mp-rules" role="status" hidden></p>
         <details id="mp-speed-history" class="mp-speed-history" hidden><summary>Round history <span id="mp-history-count"></span></summary><ol id="mp-history-list"></ol></details>
         <div class="mp-actions"><button id="mp-start" type="button" class="mp-button">Start game</button><button id="mp-reset" type="button" class="mp-button" hidden>Back to lobby</button><button id="mp-leave" type="button" class="mp-button secondary">Leave lobby</button></div>
       </section>

@@ -236,14 +236,14 @@ test("Lobby settings are validated, shared with guests, and keep existing defaul
   const {db,host,created,joined}=await lobby("speed",{winCondition:"rounds",rounds:7});
   assert.equal(created.room.settings.winCondition,"rounds");assert.equal(created.room.settings.rounds,7);
   assert.deepEqual(joined.room.settings,created.room.settings);
-  const invalid=[{winCondition:"fake"},{rounds:0},{rounds:101},{rounds:2.5},{targetScore:-1},{targetScore:101},{duration:14},{duration:601}];
+  const invalid=[{winCondition:"fake"},{rounds:0},{rounds:101},{rounds:2.5},{targetScore:-1},{targetScore:101},{duration:14},{duration:601},{survivalLives:0},{survivalTime:121}];
   for(const settings of invalid)assert.equal((await call(db,{action:"create",mode:"speed",name:"Host",settings})).status,400);
   const state=await hidden(db,host.code);delete state.settings;
   const row=await loadRoom(db,host.code);
   await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
     .bind(JSON.stringify(state),BASE,host.code,row.version).run();
   const old=await call(db,{...host,action:"state"});
-  assert.deepEqual(old.room.settings,{winCondition:"rounds",targetScore:10,rounds:10,duration:90,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,drawingRounds:3,drawingTime:60,decreasingTime:false});
+  assert.deepEqual(old.room.settings,{winCondition:"rounds",targetScore:10,rounds:10,duration:90,survivalLives:3,survivalTime:15,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,drawingRounds:3,drawingTime:60,decreasingTime:false});
 });
 
 test("A custom Speed points goal ends exactly when that goal is reached",async()=>{
@@ -328,4 +328,45 @@ test("Speed defaults to fixed rounds and reports only completed rounds in order"
   assert.deepEqual(timeout.room.speedHistory[1],{number:2,episode:second.episode,winner:null,winnerName:null,frame:{token:second.token,image:"/api/multiplayer/frame/"+host.code+"/"+second.token,number:2}});
   assert.equal(timeout.room.speedHistory.length,2);
   assert.equal(allowedFrame(await hidden(db,host.code,at+25500),first.token,at+25500)?.frame,first.frame);
+});
+
+test("Survival uses shared rounds, conceals guesses until the deadline and gives a life advantage to correct guesses",async()=>{
+  const {db,host,guest,at,started}=await playing("survival");
+  assert.equal(started.room.settings.survivalLives,3);
+  assert.equal(started.room.roundEndsAt-at,15000);
+  const first=(await hidden(db,host.code,at)).sequence[0];
+  const submit={action:"guess",match:started.room.match,round:first.token,guess:first.episode};
+  const submitted=await call(db,{...host,...submit},at+100);
+  assert.equal(submitted.me.submitted,true);
+  assert.equal(submitted.outcome,undefined);
+  assert.equal(submitted.room.last,null);
+  assert.ok(!JSON.stringify(submitted).includes(first.episode));
+  assert.equal((await call(db,{...host,...submit},at+101)).status,409);
+  const other=await call(db,{...guest,action:"state"},at+102);
+  assert.equal(other.round.token,first.token);
+  assert.equal(other.me.submitted,false);
+  const reveal=await call(db,{...guest,action:"state"},at+15000);
+  assert.equal(reveal.room.last.answer,first.episode);
+  assert.deepEqual(reveal.room.players.map(p=>p.lives),[3,2]);
+  assert.equal(reveal.round,null);
+  assert.equal(reveal.pendingRound.number,2);
+  assert.equal(reveal.room.roundEndsAt-reveal.room.nextAt,15000);
+});
+
+test("Survival breaks simultaneous elimination ties and awards the match to the sole remaining player",async()=>{
+  const {db,host,guest,at,started}=await playing("survival",{survivalLives:1,survivalTime:5});
+  const first=(await hidden(db,host.code,at)).sequence[0];
+  const wrong=(await hidden(db,host.code,at)).sequence[1].episode;
+  await call(db,{...host,action:"guess",match:started.room.match,round:first.token,guess:wrong},at);
+  const tied=await call(db,{...guest,action:"state"},at+5000);
+  assert.equal(tied.room.last.tiebreak,true);
+  assert.deepEqual(tied.room.players.map(p=>p.lives),[1,1]);
+  const second=(await hidden(db,host.code,at+5000)).sequence[1];
+  await call(db,{...guest,action:"guess",match:started.room.match,round:second.token,guess:second.episode},tied.room.nextAt);
+  const final=await call(db,{...host,action:"state"},tied.room.roundEndsAt);
+  assert.equal(final.room.phase,"finished");
+  assert.equal(final.room.last.answer,second.episode);
+  assert.equal(final.me.eliminated,true);
+  assert.deepEqual(final.room.winners,[tied.me.id]);
+  assert.equal((await call(db,{...host,action:"reset"},tied.room.roundEndsAt)).room.phase,"waiting");
 });

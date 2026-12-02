@@ -14,7 +14,7 @@
   const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
   const suggestions=$("mp-suggestions"),image=$("mp-image"),imageStatus=$("mp-image-status");
   const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
-  const title=mode=>({speed:"Speed",timeAttack:"Time Attack",memeBattle:"Meme Battle",
+  const title=mode=>({speed:"Speed",timeAttack:"Time Attack",survival:"Survival Battle",memeBattle:"Meme Battle",
     copyFrame:"Copy the Frame",telephone:"Telephone",drawGuess:"Draw & Guess"})[mode];
   const isDrawing=mode=>["copyFrame","telephone","drawGuess"].includes(mode);
   const drawWithoutScore=mode=>mode==="copyFrame"||mode==="telephone";
@@ -138,6 +138,7 @@
     const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
     rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
+      :s.mode==="survival"?settings.survivalLives+" starting lives · "+settings.survivalTime+" seconds per round · a wrong or missing guess costs one life."
       :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same frames for everyone":"different frames for each player")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
@@ -162,14 +163,14 @@
       item.append(caption);historyList.append(item);
     }
     members.replaceChildren();
-    s.players.slice().sort((a,b)=>b.score-a.score).forEach(p=>{
+    s.players.slice().sort((a,b)=>s.mode==="survival"?b.lives-a.lives:b.score-a.score).forEach(p=>{
       const row=document.createElement("li");
       row.className="mp-player"+(p.id===state.me.id?" mp-self":"");
       const identity=document.createElement("span");identity.className="mp-player-name";
       identity.textContent=p.name+(p.id===state.me.id?" (you)":"");
       const detail=document.createElement("small");
-      detail.textContent=p.left?"Left":!p.online?"Disconnected":p.id===s.host?"Host":p.done?"Finished":"";
-      const score=document.createElement("strong");score.textContent=String(p.score);
+      detail.textContent=p.left?"Left":!p.online?"Disconnected":s.mode==="survival"&&p.lives===0?"Eliminated":p.id===s.host?"Host":p.done?"Finished":"";
+      const score=document.createElement("strong");score.textContent=s.mode==="survival"?p.lives+(p.lives===1?" life":" lives"):String(p.score);
       row.append(identity,detail);if(!drawWithoutScore(s.mode))row.appendChild(score);members.appendChild(row);
     });
     start.hidden=!waiting||!host||editing;
@@ -186,6 +187,11 @@
       report(host?"Play again from the lobby.":"Waiting for the host to return to the lobby.");
     }else if(waiting)report(host?(start.disabled?"Waiting for another player…":"Ready when you are."):"Waiting for the host to start…");
     else report("");
+    const survivalReveal=$("mp-survival-reveal");
+    const showSurvivalReveal=s.mode==="survival"&&!!s.last&&(finished||now()<s.nextAt);
+    survivalReveal.hidden=!showSurvivalReveal;
+    const revealText=showSurvivalReveal?"Round "+s.last.number+": "+label(s.last.answer)+(s.last.tiebreak?" · Tiebreak: one life each.":""):"";
+    if(survivalReveal.textContent!==revealText)survivalReveal.textContent=revealText;
     if(s.last&&s.last.until>now()){
       const reveal=s.match+":"+s.last.until;
       if(reveal!==lastReveal){
@@ -223,15 +229,18 @@
     const s=state.room,t=now(),playing=s.phase==="playing";
     if(s.mode==="memeBattle"){memeUI.tick();return;}
     if(isDrawing(s.mode)){drawingUI.tick();return;}
+    const survival=s.mode==="survival",withinMatch=survival||t<s.endsAt;
+    const roundTimed=s.mode==="speed"||survival;
+    if(survival&&playing&&t>=s.nextAt)$("mp-survival-reveal").hidden=true;
     // The next opaque round descriptor was already delivered. Activate its
     // decoded image at the server's scheduled time without another round-trip.
-    if(playing&&!state.round&&state.pendingRound&&t>=Math.max(s.startsAt,s.nextAt||0)&&t<s.endsAt){
+    if(playing&&!state.round&&state.pendingRound&&t>=Math.max(s.startsAt,s.nextAt||0)&&withinMatch){
       state.round=state.pendingRound;state.pendingRound=null;showFrame(state.round);
     }
     const countdown=playing&&t<s.startsAt;
     const lock=state.me.cooldownUntil>t;
-    const ready=playing&&!countdown&&t<s.endsAt&&!!state.round&&!lock&&imageReady&&
-      (s.mode!=="speed"||t<s.roundEndsAt);
+    const ready=playing&&!countdown&&withinMatch&&!!state.round&&!lock&&imageReady&&
+      (!roundTimed||t<s.roundEndsAt)&&(!survival||(!state.me.submitted&&!state.me.eliminated));
     const wasDisabled=input.disabled;
     input.disabled=busy||!ready;submit.disabled=busy||!ready;skip.disabled=busy||!ready;
     if(wasDisabled&&!input.disabled)input.focus();
@@ -239,15 +248,19 @@
     else if(playing){
       const deadline=s.mode==="timeAttack"?s.endsAt:state.round?s.roundEndsAt:s.nextAt;
       clock.textContent=s.mode==="timeAttack"?Math.max(0,Math.ceil((deadline-t)/1000))+"s"
-        :state.round?"Round "+state.round.number+(s.settings?.winCondition==="rounds"?" / "+s.settings.rounds:"")+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
+        :state.round?"Round "+state.round.number+(s.mode==="speed"&&s.settings?.winCondition==="rounds"?" / "+s.settings.rounds:"")+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
       if(!state.round)imageStatus.textContent=state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
       else if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
       else if(imageFailed)imageStatus.textContent="Screenshot failed to load. Click to retry.";
+      if(survival){
+        const status=state.me.eliminated?"Eliminated · spectating":state.me.submitted?"Guess submitted · waiting for the reveal":t<messageUntil?answerMessage:"";
+        if(answerStatus.textContent!==status)answerStatus.textContent=status;
+      }
       if(s.mode==="speed"&&Date.now()-lastPoll>=300)poll();
-      if((t>=s.endsAt||(!state.round&&!state.me.done&&t>=s.nextAt)||
-          (s.mode==="speed"&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
+      if((!withinMatch||(!state.round&&!state.me.done&&t>=s.nextAt)||
+          (roundTimed&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
     }else clock.textContent=s.phase==="waiting"?"2–8 players":"Game over";
-    if(!lock&&messageUntil&&t>messageUntil){answerStatus.textContent="";answerMessage="";messageUntil=0;}
+    if(!survival&&!lock&&messageUntil&&t>messageUntil){answerStatus.textContent="";answerMessage="";messageUntil=0;}
   }
   async function poll(){
     if(!active||!code||!token||busy||pollBusy)return;
@@ -301,6 +314,9 @@
     const selectedMode=createMode.value;
     const speed=selectedMode==="speed",timed=selectedMode==="timeAttack",meme=selectedMode==="memeBattle";
     const drawing=isDrawing(selectedMode),copy=selectedMode==="copyFrame",telephone=selectedMode==="telephone";
+    const survival=selectedMode==="survival";
+    $("mp-survival-settings").hidden=!survival;
+    $("mp-survival-lives").disabled=$("mp-survival-time").disabled=!survival;
     $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
     winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=!timed;
     for(const id of ["mp-meme-rounds","mp-caption-time","mp-meme-frames","mp-meme-shared"])$(id).disabled=!meme;
@@ -312,11 +328,13 @@
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
   }
   $("mp-create").addEventListener("click",()=>{
-    if(busy)return;configuring=true;winCondition.value="rounds";goalLimit.value="10";report("");updateDraftSettings();render();name.focus();
+    if(busy)return;configuring=true;winCondition.value="rounds";goalLimit.value="10";
+    $("mp-survival-lives").value="3";$("mp-survival-time").value="15";report("");updateDraftSettings();render();name.focus();
   });
   $("mp-edit-settings").addEventListener("click",()=>{
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
     winCondition.value=s.winCondition;goalLimit.value=s.winCondition==="rounds"?s.rounds:s.targetScore;duration.value=s.duration;
+    $("mp-survival-lives").value=s.survivalLives;$("mp-survival-time").value=s.survivalTime;
     $("mp-meme-rounds").value=s.memeRounds;$("mp-caption-time").value=s.captionTime;$("mp-meme-frames").value=s.memeFrames;$("mp-meme-shared").checked=s.sameMemeFrames;
     $("mp-drawing-rounds").value=s.drawingRounds;$("mp-drawing-time").value=s.drawingTime;$("mp-decreasing-time").checked=s.decreasingTime;
     updateDraftSettings();render();
@@ -334,6 +352,7 @@
     mutate(action,{name:name.value,mode:createMode.value,settings:{winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
+      ...(createMode.value==="survival"?{survivalLives:Number($("mp-survival-lives").value),survivalTime:Number($("mp-survival-time").value)}:{}),
       ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked}:{}),
       ...(isDrawing(createMode.value)?{drawingRounds:Number($("mp-drawing-rounds").value),drawingTime:Number($("mp-drawing-time").value),
         decreasingTime:createMode.value==="copyFrame"&&!!$("mp-decreasing-time").checked}:{})}});
