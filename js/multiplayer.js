@@ -29,6 +29,75 @@
   const featureInput=key=>$("mp-feature-"+key);
   const choices=$("mp-choices"),timeline=$("mp-timeline"),frameView=$("mp-frame-view"),effect=$("mp-image-effect");
   const previousFrame=$("mp-prev-frame"),nextFrame=$("mp-next-frame"),revealMore=$("mp-reveal-more");
+  function enhanceModeSelect(select){
+    if(!select.options)return {sync(){},close(){}};
+    const picker=document.createElement("div"),trigger=document.createElement("button");
+    const value=document.createElement("span"),chevron=document.createElement("span"),menu=document.createElement("div");
+    picker.className="mp-mode-picker";
+    trigger.type="button";trigger.id=select.id+"-trigger";trigger.className="mp-button mp-mode-trigger";
+    trigger.setAttribute("aria-haspopup","listbox");trigger.setAttribute("aria-expanded","false");
+    chevron.className="mp-mode-chevron";chevron.setAttribute("aria-hidden","true");trigger.append(value,chevron);
+    menu.id=select.id+"-choices";menu.className="mp-mode-menu";menu.hidden=true;
+    menu.setAttribute("role","listbox");menu.setAttribute("aria-label","Game mode");trigger.setAttribute("aria-controls",menu.id);
+    const options=[];
+    for(const source of select.querySelectorAll("optgroup")){
+      const group=document.createElement("div"),heading=document.createElement("div");
+      group.className="mp-mode-group";group.setAttribute("role","group");
+      heading.className="mp-mode-group-label";heading.textContent=source.label;
+      heading.id=menu.id+"-group-"+options.length;group.setAttribute("aria-labelledby",heading.id);group.append(heading);
+      for(const option of source.querySelectorAll("option")){
+        const row=document.createElement("button"),check=document.createElement("span");
+        row.type="button";row.tabIndex=-1;row.className="mp-mode-option";
+        row.textContent=option.textContent;row.setAttribute("role","option");
+        check.className="mp-mode-check";check.setAttribute("aria-hidden","true");row.append(check);
+        row.addEventListener("click",()=>{
+          const changed=select.value!==option.value;
+          select.value=option.value;close(true);sync();
+          if(changed)select.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        options.push({row,mode:option.value});group.append(row);
+      }
+      menu.append(group);
+    }
+    picker.append(trigger,menu);select.after(picker);select.hidden=true;
+    select.labels[0]?.setAttribute("for",trigger.id);
+    function sync(){
+      value.textContent=select.selectedOptions[0]?.textContent||"Choose a game";
+      trigger.setAttribute("aria-label","Game mode: "+value.textContent);
+      trigger.disabled=select.disabled;
+      for(const option of options)option.row.setAttribute("aria-selected",String(option.mode===select.value));
+      if(trigger.disabled)close();
+    }
+    function close(refocus=false){
+      menu.hidden=true;trigger.setAttribute("aria-expanded","false");
+      if(refocus&&!trigger.disabled)trigger.focus();
+    }
+    function open(index){
+      const rect=trigger.getBoundingClientRect();
+      const below=window.innerHeight-rect.bottom-12,above=rect.top-12;
+      const upwards=below<300&&above>below;
+      menu.classList.toggle("mp-mode-menu-above",upwards);
+      menu.style.setProperty("--mp-menu-height",Math.min(340,Math.max(85,upwards?above:below))+"px");
+      menu.hidden=false;trigger.setAttribute("aria-expanded","true");
+      options[index??Math.max(0,options.findIndex(option=>option.mode===select.value))]?.row.focus();
+    }
+    trigger.addEventListener("click",()=>menu.hidden?open():close(true));
+    trigger.addEventListener("keydown",event=>{
+      if(event.key!=="ArrowDown"&&event.key!=="ArrowUp")return;
+      event.preventDefault();open();
+    });
+    menu.addEventListener("keydown",event=>{
+      const index=options.findIndex(option=>option.row===document.activeElement);
+      const target=({ArrowDown:Math.min(options.length-1,index+1),ArrowUp:Math.max(0,index-1),Home:0,End:options.length-1})[event.key];
+      if(event.key==="Escape"){event.preventDefault();close(true);}
+      else if(target!==undefined){event.preventDefault();options[target]?.row.focus();}
+    });
+    picker.addEventListener("focusout",event=>{if(!picker.contains(event.relatedTarget))close();});
+    document.addEventListener("pointerdown",event=>{if(!picker.contains(event.target))close();});
+    sync();
+    return {sync,close};
+  }
+  const createModePicker=enhanceModeSelect(createMode),lobbyModePicker=enhanceModeSelect(mode);
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
   let configuring=false, editing=false, historyMatch=null, historyCount=0;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
@@ -153,7 +222,7 @@
     const s=state?.room;
     $("mp-remove-password-label").hidden=!editing||!s?.locked;
     entrance.hidden=!!s||configuring;createSettings.hidden=!configuring;roomPanel.hidden=!s||configuring&&!editing;
-    if(!s){gamePanel.hidden=true;memeUI.clear();drawingUI.clear();return;}
+    if(!s){gamePanel.hidden=true;lobbyModePicker.close();memeUI.clear();drawingUI.clear();return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
     $("mp-room-title").textContent=title(s.mode);
@@ -163,6 +232,7 @@
     $("mp-confirm-create").textContent=editing?"Save settings":"Enter lobby";
     start.hidden=editing;
     mode.value=s.mode;mode.disabled=!showLobbyControls||busy;
+    lobbyModePicker.sync();
     $("mp-mode-setting").hidden=!showLobbyControls;
     const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
@@ -465,7 +535,7 @@
   }
   function activate(show,invitation=""){
     active=show;clearInterval(timer);clearInterval(clockTimer);
-    if(!show){++version;return;}
+    if(!show){++version;createModePicker.close();lobbyModePicker.close();return;}
     if(invitation&&invitation!==code){
       configuring=false;
       imageCache.clear();memeUI.clear();drawingUI.clear();
@@ -481,6 +551,7 @@
     render();
   }
   function updateDraftSettings(){
+    createModePicker.sync();
     const selectedMode=createMode.value;
     const speed=selectedMode==="speed",timed=selectedMode==="timeAttack",meme=selectedMode==="memeBattle";
     const drawing=isDrawing(selectedMode),copy=selectedMode==="copyFrame",telephone=selectedMode==="telephone";
