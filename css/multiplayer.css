@@ -106,7 +106,7 @@
 .mp-advanced{border-top:1px solid #536078;padding:14px 0;margin-bottom:12px}
 .mp-advanced summary{cursor:pointer;font-weight:700}
 #mp-use-custom{margin-top:10px}
-.mp-advanced>.select-field{gap:7px;margin:12px 0}
+.mp-advanced .select-field{gap:7px;margin:12px 0}
 .mp-advanced-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px 12px;border:1px solid #536078;border-radius:8px;margin:10px 0;padding:10px}
 .mp-advanced-options legend{padding:0 6px;font-size:.85rem;font-weight:700}
 .mp-advanced-options label{display:flex;align-items:center;gap:7px;font-size:.9rem}

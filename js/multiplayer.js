@@ -186,8 +186,8 @@
       if(entry.timeline){
         const screenshots=document.createElement("details"),summary=document.createElement("summary");
         summary.textContent="Round screenshots";screenshots.append(summary);
-        screenshots.addEventListener("toggle",()=>{
-          if(!screenshots.open||screenshots.children.length>1)return;
+        function populateScreenshots(){
+          if(screenshots.querySelector(".mp-history-images"))return;
           const gallery=document.createElement("div");gallery.className="mp-history-images";
           entry.timeline.forEach((frame,index)=>{
             const figure=document.createElement("figure"),shot=document.createElement("img"),caption=document.createElement("figcaption");
@@ -195,7 +195,9 @@
             shot.src=frame.image;shot.loading="lazy";shot.alt="Screenshot "+caption.textContent;figure.append(shot,caption);gallery.append(figure);
           });
           screenshots.append(gallery);
-        });
+        }
+        summary.addEventListener("click",populateScreenshots);
+        screenshots.addEventListener("toggle",()=>{if(screenshots.open)populateScreenshots();});
         item.append(screenshots);
       }else if(entry.frame?.image){
         const shot=document.createElement("img");shot.className="mp-history-frame";shot.alt="Round "+entry.number;shot.loading="lazy";shot.decoding="async";shot.width=640;shot.height=360;

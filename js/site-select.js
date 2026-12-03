@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const pickers=new WeakMap();
+  const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
   function enhance(select){
     const picker=document.createElement("div"),trigger=document.createElement("button");
     const value=document.createElement("span"),chevron=document.createElement("span"),menu=document.createElement("div");
@@ -10,7 +11,7 @@
     trigger.type="button";trigger.id=select.id+"-trigger";trigger.className="site-select-trigger";
     trigger.setAttribute("aria-haspopup","listbox");trigger.setAttribute("aria-expanded","false");
     chevron.className="site-select-chevron";chevron.setAttribute("aria-hidden","true");trigger.append(value,chevron);
-    menu.id=select.id+"-choices";menu.className="site-select-menu";menu.hidden=true;
+    menu.id=select.id+"-choices";menu.className="site-select-menu";menu.inert=true;menu.hidden=true;
     menu.setAttribute("role","listbox");menu.setAttribute("aria-label",labelText);trigger.setAttribute("aria-controls",menu.id);
     const options=[];
     function appendOption(option,parent){
@@ -49,9 +50,13 @@
       }
       if(trigger.disabled)close();
     }
+    let hideTimer;
     function close(refocus=false){
-      menu.hidden=true;trigger.setAttribute("aria-expanded","false");
+      if(menu.inert)return;
       if(refocus&&!trigger.disabled)trigger.focus();
+      trigger.setAttribute("aria-expanded","false");menu.inert=true;
+      if(reducedMotion.matches)menu.hidden=true;
+      else hideTimer=setTimeout(()=>{if(menu.inert)menu.hidden=true;},150);
     }
     function open(index){
       const rect=trigger.getBoundingClientRect();
@@ -59,11 +64,14 @@
       const upwards=below<300&&above>below;
       menu.classList.toggle("site-select-menu-above",upwards);
       menu.style.setProperty("--site-select-height",Math.min(340,Math.max(85,upwards?above:below))+"px");
-      menu.hidden=false;trigger.setAttribute("aria-expanded","true");
+      clearTimeout(hideTimer);
+      menu.hidden=false;
+      menu.getBoundingClientRect();
+      trigger.setAttribute("aria-expanded","true");menu.inert=false;
       const available=options.filter(({row})=>!row.disabled);
       (available[index]||available.find(({option})=>option.selected)||available[0])?.row.focus();
     }
-    trigger.addEventListener("click",()=>menu.hidden?open():close(true));
+    trigger.addEventListener("click",()=>menu.inert?open():close(true));
     trigger.addEventListener("keydown",event=>{
       if(event.key!=="ArrowDown"&&event.key!=="ArrowUp")return;
       event.preventDefault();open();
