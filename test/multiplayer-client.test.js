@@ -76,6 +76,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
     frame:()=>elements.get("mp-image").getAttribute("data-round"),
     node:id=>elements.get(id),
     async event(id,type){elements.get(id).events.get(type)?.({preventDefault(){},key:""});await settle();},
+    async setHidden(hidden){document.hidden=hidden;listeners.get("visibilitychange")();await settle();},
     async pulse(ms=1000){for(const timer of [...timers.values()])if(timer.ms===ms)timer.fn();await settle();},
     async answer(value){elements.get("mp-guess").value=value;elements.get("mp-guess").events.get("input")?.();await this.event("mp-guess-form","submit");},
     async activate(active){listeners.get("community:multiplayer-view")({detail:{active,code}});await settle();}
@@ -130,6 +131,34 @@ test("Two isolated clients create, join by invitation, share the countdown/frame
   assert.equal(reload.node("mp-entrance").hidden,true);assert.equal(reload.node("mp-players").children.length,2);
   assert.equal(reload.frame(),h.host.frame());
   await h.guest.activate(false);assert.equal(h.guest.timers.size,0);
+});
+
+test("Lobby polling slows while waiting or hidden and refreshes when the tab returns",async()=>{
+  const h=await pair(),host=h.host;
+  const polls=()=>host.apiRequests.filter(request=>request.action==="state").length;
+  const initial=polls();
+  h.clock.at+=1000;await host.pulse();
+  assert.equal(polls(),initial);
+  h.clock.at+=1000;await host.pulse();
+  assert.equal(polls(),initial+1);
+
+  await host.setHidden(true);
+  h.clock.at+=14000;await host.pulse();
+  assert.equal(polls(),initial+1);
+  h.clock.at+=1000;await host.pulse();
+  assert.equal(polls(),initial+2);
+  await host.setHidden(false);
+  assert.equal(polls(),initial+3);
+
+  await host.event("mp-start","click");
+  const room=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  h.clock.at=room.startsAt+1;await host.pulse(100);
+  const playing=polls();
+  h.clock.at+=301;await host.pulse(100);
+  assert.equal(polls(),playing+1);
+  await host.setHidden(true);
+  h.clock.at+=301;await host.pulse(100);await host.pulse();
+  assert.equal(polls(),playing+1);
 });
 
 test("Time Attack clients advance independently, enforce the wrong-answer lock, finish together and return to a lobby",async()=>{

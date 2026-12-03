@@ -28,14 +28,16 @@ export async function onRequest({request, env}) {
     }
     const reading = input.action === "state";
     const drafting = ["meme-draft", "drawing-draft"].includes(input.action);
+    // Use the stable binding as the cache key across requests, not the per-request D1 session.
+    const pollDatabase = reading ? env.DB : undefined;
     const limit = await rateLimit(db, request, reading ? "mp-read" : drafting ? "mp-draft" : "mp-action",
-      reading ? 16000 : drafting ? 2400 : 300, 300);
+      reading ? 16000 : drafting ? 2400 : 300, 300, pollDatabase);
     if (limit) return limit;
     const joining = ["create", "join"].includes(input.action);
     const playerLimit = input.action === "list" ? await rateLimit(db, request, "mp-list", 60, 300)
       : joining ? await rateLimit(db, request, "mp-join", 30, 300)
       : await rateLimitSession(db, reading ? "mp-player-read" : drafting ? "mp-player-draft" : "mp-player-action",
-        input.token, reading ? 1500 : 180, 300);
+        input.token, reading ? 1500 : 180, 300, pollDatabase);
     if (playerLimit) return playerLimit;
     const bytes = binary ? await boundedBody(request, MAX_DRAWING_BYTES) : null;
     if (binary && !bytes) return json({error: "Drawing too large."}, 413);

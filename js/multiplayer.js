@@ -25,6 +25,7 @@
   let configuring=false, editing=false, historyMatch=null, historyCount=0;
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
+  let nextPollAllowed=0;
   const protectedCache=()=>window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,{
     ...options,headers:{Authorization:"Bearer "+token}
   }));
@@ -100,7 +101,12 @@
         body:blob||JSON.stringify({action,code,token,...details})});
       let data;
       try{data=await response.json();}catch(_){throw new Error("Multiplayer could not connect. Please retry.");}
-      if(!response.ok){const error=new Error(data.error||"Could not connect.");error.status=response.status;throw error;}
+      if(!response.ok){
+        const error=new Error(data.error||"Could not connect.");
+        error.status=response.status;
+        if(response.status===429)error.retryAfter=Number(response.headers.get("Retry-After"))||5;
+        throw error;
+      }
       return {data,offset:data.serverTime-(sent+Date.now())/2};
     }finally{clearTimeout(timeout);}
   }
@@ -264,14 +270,20 @@
         const status=state.me.eliminated?"Eliminated · spectating":state.me.submitted?"Guess submitted · waiting for the reveal":t<messageUntil?answerMessage:"";
         if(answerStatus.textContent!==status)answerStatus.textContent=status;
       }
-      if(s.mode==="speed"&&Date.now()-lastPoll>=300)poll();
-      if((!withinMatch||(!state.round&&!state.me.done&&t>=s.nextAt)||
-          (roundTimed&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
+      if(!document.hidden){
+        if(s.mode==="speed"&&Date.now()-lastPoll>=300)poll();
+        if((!withinMatch||(!state.round&&!state.me.done&&t>=s.nextAt)||
+            (roundTimed&&state.round&&t>=s.roundEndsAt))&&Date.now()-lastPoll>400)poll();
+      }
     }else clock.textContent=s.phase==="waiting"?"2–8 players":"Game over";
     if(!survival&&!lock&&messageUntil&&t>messageUntil){answerStatus.textContent="";answerMessage="";messageUntil=0;}
   }
+  function pollOnInterval(){
+    const interval=document.hidden?15000:state?.room.phase==="waiting"?2000:1000;
+    if(Date.now()-lastPoll>=interval)poll();
+  }
   async function poll(){
-    if(!active||!code||!token||busy||pollBusy)return;
+    if(!active||!code||!token||busy||pollBusy||Date.now()<nextPollAllowed)return;
     const generation=version,currentCode=code;
     pollBusy=true;lastPoll=Date.now();
     try{
@@ -280,6 +292,8 @@
     }catch(error){
       if(generation===version){
         if([403,404,410].includes(error.status))clearRoom();
+        if(error.retryAfter)nextPollAllowed=Date.now()+error.retryAfter*1000;
+        else if(error.status>=500)nextPollAllowed=Date.now()+5000;
         report(error.message,true);
       }
     }finally{pollBusy=false;}
@@ -306,6 +320,7 @@
   }
   function clearRoom(){
     configuring=false;editing=false;
+    lastPoll=0;nextPollAllowed=0;
     ++version;state=null;code="";token="";lastRound="";lastReveal="";
     memeUI.clear();drawingUI.clear();imageCache.clear();image.removeAttribute("src");imageReady=false;setRoute("");render();
   }
@@ -316,13 +331,14 @@
       configuring=false;
       imageCache.clear();memeUI.clear();drawingUI.clear();
       ++version;state=null;code=invitation;token="";joinCode.value=code;
+      lastPoll=0;nextPollAllowed=0;
       try{token=localStorage.getItem(credentialKey(code))||"";}catch(_){}
       lastRound="";render();
     }
     if(!code&&routeCode())return activate(true,routeCode());
     if(code&&token)poll();
     else if(code)report("Join lobby "+code+".");
-    timer=setInterval(poll,1000);clockTimer=setInterval(updateClock,100);
+    timer=setInterval(pollOnInterval,1000);clockTimer=setInterval(updateClock,100);
     render();
   }
   function updateDraftSettings(){
