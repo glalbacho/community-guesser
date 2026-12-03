@@ -70,7 +70,7 @@
           <label><input type="checkbox" value="6" data-custom-season checked> Season 6</label>
         </fieldset>
 
-        <div class="custom-field"><label for="custom-format">Game type</label><select id="custom-format"><option value="">Episode guessing</option><option value="timeline">Timeline Challenge</option><option value="episodeTimeline">Episode Timeline</option><option value="endTagPairs">End Tag Match</option><option value="episodeGroups">Mixed Episode Timeline</option></select></div>
+        <div class="custom-field"><label for="custom-format">Game type</label><select data-site-select id="custom-format"><option value="">Episode guessing</option><option value="timeline">Timeline Challenge</option><option value="episodeTimeline">Episode Timeline</option><option value="endTagPairs">End Tag Match</option><option value="episodeGroups">Mixed Episode Timeline</option></select></div>
         <div class="custom-combos">
           <h3>Combine game mechanics</h3>
           <p>Mix your favorite features in one game.</p>
@@ -141,7 +141,7 @@
         <div class="score">Score: <span id="score">0</span><br><span id="high-score-label">High Score</span>: <span id="high-score">0</span></div>
         <div class="mode-picker" id="mode-picker">
           <label for="game-mode">Game Mode</label>
-          <select id="game-mode" name="game-mode">
+          <select data-site-select id="game-mode" name="game-mode">
             <option value="easy">Easy Mode</option>
             <option value="normal">Normal Mode</option>
             <option value="hard">Hard Mode</option>
@@ -258,12 +258,12 @@
         <h3>Lobby settings</h3>
         <div class="mp-settings-grid">
           <label for="mp-name">Your nickname (optional)<input id="mp-name" maxlength="64" autocomplete="nickname" placeholder="Nickname"></label>
-          <label for="mp-visibility">Visibility<select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></label>
+          <div class="select-field mp-visibility-field"><label for="mp-visibility">Visibility</label><select data-site-select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></div>
           <label for="mp-create-password"><span id="mp-password-label">Lobby password (optional)</span><input id="mp-create-password" type="password" maxlength="64" autocomplete="new-password"></label>
           <label id="mp-remove-password-label" hidden><input id="mp-remove-password" type="checkbox"> Remove lobby password</label>
-          <div class="mp-mode-field"><label for="mp-create-mode">Game mode</label><select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
+          <div class="mp-mode-field"><label for="mp-create-mode">Game mode</label><select data-site-select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
           <div id="mp-speed-settings" class="mp-settings-grid">
-            <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></label>
+            <div class="select-field mp-win-condition-field"><label for="mp-win-condition">Game ends</label><select data-site-select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></div>
             <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
           </div>
           <label id="mp-time-settings" for="mp-duration" hidden>Duration (seconds)<input id="mp-duration" type="number" min="15" max="600" step="1" value="90" disabled></label>
@@ -274,7 +274,7 @@
           <div id="mp-meme-settings" class="mp-settings-grid" hidden>
             <label for="mp-meme-rounds">Rounds<input id="mp-meme-rounds" type="number" min="1" max="10" step="1" value="3" disabled required></label>
             <label for="mp-caption-time">Creation time (seconds)<input id="mp-caption-time" type="number" min="30" max="300" step="1" value="90" disabled required></label>
-            <label for="mp-meme-frames">Layout<select id="mp-meme-frames" disabled><option value="1">Single frame</option><option value="4">Four-frame comic</option></select></label>
+            <div class="select-field mp-meme-frames-field"><label for="mp-meme-frames">Layout</label><select data-site-select id="mp-meme-frames" disabled><option value="1">Single frame</option><option value="4">Four-frame comic</option></select></div>
             <label class="mp-checkbox"><input id="mp-meme-shared" type="checkbox" disabled> Same frames for everyone</label>
             <label class="mp-checkbox"><input id="mp-meme-reroll-enabled" type="checkbox" disabled> Allow frame rerolls</label>
             <label id="mp-meme-reroll-setting" for="mp-meme-reroll-limit" hidden>Rerolls per round<input id="mp-meme-reroll-limit" type="number" min="1" max="10" value="3" required disabled></label>
@@ -288,11 +288,11 @@
         <details id="mp-advanced" class="mp-advanced">
           <summary>Advanced settings</summary>
           <button type="button" class="mp-button secondary" id="mp-use-custom" hidden>Use my Custom Game settings</button>
-          <label for="mp-game-type">Game type<select id="mp-game-type">
+          <div class="select-field mp-game-type-field"><label for="mp-game-type">Game type</label><select data-site-select id="mp-game-type">
             <option value="">Episode guessing</option><option value="timeline">Timeline Challenge</option>
             <option value="episodeTimeline">Episode Timeline</option><option value="endTagPairs">End Tag Match</option>
             <option value="episodeGroups">Mixed Episode Timeline</option>
-          </select></label>
+          </select></div>
           <fieldset class="mp-advanced-options"><legend>Include seasons</legend>
             <label><input id="mp-season-1" type="checkbox" checked> Season 1</label>
             <label><input id="mp-season-2" type="checkbox" checked> Season 2</label>
@@ -322,7 +322,7 @@
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
-        <div id="mp-mode-setting" class="mp-mode-setting mp-mode-field"><label for="mp-mode">Game mode</label><select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
+        <div id="mp-mode-setting" class="mp-mode-setting mp-mode-field"><label for="mp-mode">Game mode</label><select data-site-select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
         <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
@@ -357,7 +357,7 @@
         <button id="mp-meme-retry" class="mp-button secondary" type="button" hidden>Retry loading images</button>
         <div id="mp-meme-editor" class="mp-meme-editor">
           <canvas id="mp-meme-canvas" class="mp-meme-canvas" aria-label="Your meme preview"></canvas>
-          <div class="mp-meme-controls"><label for="mp-meme-style">Caption style<select id="mp-meme-style"><option value="impact">Classic meme</option><option value="bars">White bars</option></select></label><div id="mp-meme-fields"></div><button id="mp-meme-reroll" class="mp-button secondary" type="button" hidden>Reroll</button><button id="mp-meme-submit" class="mp-button" type="button">Submit meme</button></div>
+          <div class="mp-meme-controls"><div class="select-field mp-meme-style-field"><label for="mp-meme-style">Caption style</label><select data-site-select id="mp-meme-style"><option value="impact">Classic meme</option><option value="bars">White bars</option></select></div><div id="mp-meme-fields"></div><button id="mp-meme-reroll" class="mp-button secondary" type="button" hidden>Reroll</button><button id="mp-meme-submit" class="mp-button" type="button">Submit meme</button></div>
         </div>
         <div id="mp-meme-gallery" class="mp-meme-gallery" hidden></div>
         <div id="mp-meme-results" hidden>
@@ -432,13 +432,13 @@
         <label class="option-toggle"><input id="option-show-on-focus" type="checkbox" checked><span><strong>Keep opened episode list between rounds</strong><small>After opening the full list with a second click, keep it open for the next screenshot.</small></span></label>
         <label class="option-toggle"><input id="option-auto-focus" type="checkbox"><span><strong>Focus input after correct guess</strong><small>Useful for fast keyboard play.</small></span></label>
         <label class="option-toggle"><input id="option-reveal-after-guess" type="checkbox"><span><strong>Reveal original image after each guess</strong><small>In Impossible and Progressive Reveal (including Custom Game), show the undistorted image after guessing and require Next to continue. Off by default.</small></span></label>
-        <label class="timeline-speed-setting" for="option-timeline-speed"><span><strong>Timeline animation speed</strong><small>Choose how quickly the cards reorder and reveal the answer.</small></span>
-          <select id="option-timeline-speed">
+        <div class="select-field option-timeline-speed-field"><label class="timeline-speed-setting" for="option-timeline-speed"><span><strong>Timeline animation speed</strong><small>Choose how quickly the cards reorder and reveal the answer.</small></span></label>
+          <select data-site-select id="option-timeline-speed">
             <option value="fast">Fast (0.3 s)</option>
             <option value="normal">Normal (0.7 s)</option>
             <option value="slow" selected>Slow (1.3 s)</option>
           </select>
-        </label>
+        </div>
         <h3>Sounds</h3>
         <label class="option-toggle"><input id="option-sounds" type="checkbox" checked><span><strong>Enable sounds</strong></span></label>
         <div class="sound-volume">
@@ -488,12 +488,12 @@
             <button type="button" data-meme-layout="4" aria-pressed="false">4-frame comic</button>
           </div>
           <button type="button" id="meme-random" class="meme-random">↻ New random frames</button>
-          <label for="meme-style">Text style
-            <select id="meme-style">
+          <div class="select-field meme-style-field"><label for="meme-style">Text style</label>
+            <select data-site-select id="meme-style">
               <option value="classic">Classic white meme text</option>
               <option value="bars">White caption bars</option>
             </select>
-          </label>
+          </div>
         </div>
         <div class="meme-workbench">
           <div class="meme-preview-wrap">
@@ -514,6 +514,7 @@
   <script src="js/daily-share.js"></script>
   <script src="js/swipe.js"></script>
   <script src="js/sounds.js"></script>
+  <script src="js/site-select.js"></script>
   <script src="js/game.js"></script>
   <script src="js/meme-renderer.js"></script>
   <script src="js/meme.js"></script>

@@ -185,6 +185,7 @@
             draft = JSON.parse(JSON.stringify(m.own));
             revision = saved = lastSave = 0;
             style.value = draft.style;
+            window.COMMUNITY_SELECTS?.sync(style);
             buildFields();
           }
           pictures = [];

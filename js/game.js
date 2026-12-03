@@ -1307,6 +1307,7 @@
     if(name==="classic"&&["easy","normal","hard","impossible"].includes(parts[1])){
       // One-time migration from old #/classic/easy URLs to the homepage.
       mode=parts[1];modeSelect.value=mode;
+      window.COMMUNITY_SELECTS?.sync(modeSelect);
       try{localStorage.setItem(modeKey,mode);}catch(_){}
       setRoute("");
     }
@@ -1502,6 +1503,7 @@
       customSeasonInputs.forEach(el => { el.checked = customSeasons.includes(Number(el.value)); });
       modifierKeys.forEach(key => { customModifiers[key].checked = customFeatures[key]; });
       if(customFormatInput)customFormatInput.value=customFormat;
+      window.COMMUNITY_SELECTS?.sync(customFormatInput);
       if(noEndTagsInput)noEndTagsInput.checked=customNoEndTags;
       updateCustomSummary();
       customError.hidden = true;

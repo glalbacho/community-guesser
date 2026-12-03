@@ -431,3 +431,26 @@ button,select,input{font-family:inherit}
 
 /* Grouping answer review and multi-frame meme picker */
 .group-review{margin-bottom:20px;text-align:left}.group-review h3,.group-review p{margin:8px 0}.grouping-board.incorrect .group-review .group-target{border-color:#656b79}.group-review-cell{min-width:0;border:2px solid #656b79;border-radius:7px;padding:3px;display:flex;flex-direction:column;gap:4px}.group-review-cell img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block}.group-review-cell span{font-size:11px;overflow-wrap:anywhere}.group-review-cell[data-result=right]{border-color:#64ad8b}.group-review-cell[data-result=position]{border-color:#e5bc63}.group-review-cell[data-result=wrong]{border-color:#e47c7c}.meme-selection-toolbar{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}.meme-selection-toolbar button{padding:8px 12px;border:1px solid #586578;border-radius:7px;background:#26272d;color:inherit;cursor:pointer}.meme-selection-toolbar button[aria-pressed=true]{border-color:#9fc9ff;background:#385c86}.meme-selection-toolbar button:disabled{opacity:.5;cursor:default}.meme-picker-card{position:relative}.meme-picker-card[aria-pressed=true]{border-color:#9fc9ff;box-shadow:0 0 0 2px #9fc9ff55}.meme-picker-card[data-selection]:not([data-selection=""])::after{content:attr(data-selection);position:absolute;top:7px;left:7px;background:#385c86;color:white;border:1px solid #9fc9ff;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:bold}
+
+.site-select{position:relative}
+.site-select-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;text-align:left;background:#1e2835;color:#f1f5fb;border:1px solid #65748b;border-radius:8px;min-height:44px;font:inherit;font-weight:650;cursor:pointer}
+.site-select-chevron{width:7px;height:7px;border:solid #aabacf;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 2px 4px;flex-shrink:0}
+.site-select-menu{position:absolute;z-index:10;inset:calc(100% + 5px) 0 auto;max-height:var(--site-select-height,320px);overflow:auto;padding:5px;border:1px solid #596a82;border-radius:9px;background:#1e2835;box-shadow:0 8px 24px #121924b0}
+.site-select-menu.site-select-menu-above{inset:auto 0 calc(100% + 5px)}
+.site-select-group+.site-select-group{border-top:1px solid #414f64;margin-top:5px;padding-top:5px}
+.site-select-group-label{margin:0;padding:4px 5px;font:700 .7rem/1.35 system-ui,sans-serif;letter-spacing:.055em;text-transform:uppercase;color:#b6c4d7}
+.site-select-option{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:6px 9px 6px 22px;text-align:left;border:0;border-radius:5px;background:transparent;color:#f1f5fb;font:inherit;cursor:pointer}
+.site-select-option[aria-selected="true"]{background:#324861}
+.site-select-option[aria-selected="true"] .site-select-check::after{content:"✓";color:#bbd7fa}
+.site-select-option:hover,.site-select-option:focus-visible{background:#3a536f}
+.site-select-option:focus-visible{outline:2px solid #b2d8fa;outline-offset:-2px}
+
+.site-select-trigger:disabled{opacity:.45;cursor:default}
+.select-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mode-picker .site-select{min-width:140px}
+.meme-style-field{flex-direction:row;align-items:center;margin-left:auto}
+.meme-toolbar .meme-style-field label{margin-left:0}
+.option-timeline-speed-field{gap:9px;margin:18px 0 8px;padding-top:18px;border-top:1px solid #4d5765}
+.settings-view .option-timeline-speed-field .timeline-speed-setting{margin:0;padding:0;border:0}
+.meme-style-field .site-select{flex:0 1 190px;min-width:145px}
+@media(max-width:600px){.meme-style-field{margin-left:0}}
