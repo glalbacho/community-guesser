@@ -384,6 +384,11 @@ test("Survival preloads all images for the next timeline and displays them from 
   assert.equal(reveal.index,1);
   h.clock.at+=1000;
   await Promise.all([h.host.pulse(),h.guest.pulse()]);
+  const entry=h.host.node("mp-history-list").children[0];
+  const screenshots=entry.children[0];
+  screenshots.children[0].events.get("click")();
+  assert.deepEqual(screenshots.children[1].children.map(figure=>figure.children[0].src),
+    s.sequence[0].timeline.map(path));
   h.clock.at=reveal.nextAt;
   await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);
   for(const client of [h.host,h.guest]){
@@ -403,13 +408,24 @@ test("Survival lobby applies custom settings and both clients see the final reve
   assert.match(h.host.node("mp-answer-status").textContent,/Guess submitted/);
   assert.equal(h.guest.node("mp-guess").disabled,false);
   assert.equal(h.host.node("mp-survival-reveal").hidden,true);
+  assert.equal(h.host.node("mp-speed-history").hidden,true);
   h.clock.at=s.roundEndsAt;
   await Promise.all([h.host.pulse(),h.guest.pulse()]);
   for(const client of [h.host,h.guest]){
     assert.equal(client.node("mp-survival-reveal").hidden,false);
     assert.match(client.node("mp-survival-reveal").textContent,/^Round 1:/);
     assert.equal(client.node("mp-result").textContent,"Host wins!");
+    assert.equal(client.node("mp-speed-history").hidden,false);
+    assert.equal(client.node("mp-history-count").textContent,"(1)");
+    const [entry]=client.node("mp-history-list").children;
+    assert.equal(entry.getAttribute("data-round"),"1");
+    assert.ok(entry.children[0].src.endsWith(s.sequence[0].token));
+    assert.match(entry.children[2].children[0].textContent,new RegExp("^"+s.sequence[0].episode));
+    assert.equal(entry.children[2].children[1].textContent,"Host answered correctly");
   }
+  await h.host.event("mp-reset","click");
+  assert.equal(h.host.node("mp-speed-history").hidden,true);
+  assert.equal(h.host.node("mp-history-list").children.length,0);
 });
 
 test("Only the current host sees the lobby mode and settings controls",async()=>{

@@ -84,9 +84,9 @@
 .mp-speed-history{margin:16px 0;border:1px solid #58677b;border-radius:10px;padding:12px 16px}.mp-speed-history summary{cursor:pointer;font-weight:650}.mp-speed-history ol{padding-left:26px;margin:12px 0 0}.mp-speed-history li{padding:9px 0;border-top:1px solid #4d5765}.mp-speed-history li strong,.mp-speed-history li span{display:block}.mp-speed-history li span{font-size:13px;color:#b8c5d7;margin-top:3px}
 .mp-chain-chat .mp-chain-reveal{overflow-anchor:none}
 
-.mp-speed-history ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;list-style:none;padding:0;counter-reset:history-round}
-.mp-speed-history li{counter-increment:history-round;border:1px solid #4d5765;background:#222b38;border-radius:10px;padding:10px;overflow:hidden}
-.mp-speed-history li::before{content:"Round " counter(history-round);display:block;font-size:13px;font-weight:600;margin-bottom:8px;color:#c5d2e5}
+.mp-speed-history ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;list-style:none;padding:0}
+.mp-speed-history li{border:1px solid #4d5765;background:#222b38;border-radius:10px;padding:10px;overflow:hidden}
+.mp-speed-history li::before{content:"Round " attr(data-round);display:block;font-size:13px;font-weight:600;margin-bottom:8px;color:#c5d2e5}
 .mp-history-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#151b23;border-radius:6px}
 .mp-history-caption{margin-top:10px;overflow-wrap:anywhere}
 .mp-history-retry{margin-top:6px;width:100%}

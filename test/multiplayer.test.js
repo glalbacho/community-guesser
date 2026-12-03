@@ -96,6 +96,10 @@ test("Survival resolves simultaneous submissions early and reveals the completed
   assert.equal(next.room.nextAt,at+3000);
   assert.equal(next.room.roundEndsAt,next.room.nextAt+7000);
   assert.equal(next.pendingRound.number,2);
+  assert.deepEqual(next.room.survivalHistory.map(({number,order,correctPlayers,timeline})=>
+    ({number,order,correctPlayers,tokens:timeline.map(frame=>frame.token)})),[
+    {number:1,order:next.room.last.order,correctPlayers:["Host"],tokens:first.timeline.map(frame=>frame.token)}
+  ]);
   assert.equal((await call(db,{...guest,...action,guess:solution},next.room.nextAt)).notice,"That round has already ended.");
   assert.equal(next.room.players.find(player=>player.id===next.me.id).lives,2);
   assert.equal(next.room.players.find(player=>player.id!==next.me.id).lives,1);
@@ -436,6 +440,7 @@ test("Survival uses shared rounds, conceals guesses until the deadline and gives
   assert.equal(submitted.me.submitted,true);
   assert.equal(submitted.outcome,undefined);
   assert.equal(submitted.room.last,null);
+  assert.deepEqual(submitted.room.survivalHistory,[]);
   assert.ok(!JSON.stringify(submitted).includes(first.episode));
   assert.equal((await call(db,{...host,...submit},at+101)).status,409);
   const other=await call(db,{...guest,action:"state"},at+102);
@@ -446,6 +451,10 @@ test("Survival uses shared rounds, conceals guesses until the deadline and gives
   assert.deepEqual(reveal.room.players.map(p=>p.lives),[3,2]);
   assert.equal(reveal.round,null);
   assert.equal(reveal.pendingRound.number,2);
+  assert.deepEqual(reveal.room.survivalHistory,[
+    {number:1,episode:first.episode,tiebreak:false,correctPlayers:["Host"],
+      frame:{token:first.token,image:"/api/multiplayer/frame/"+host.code+"/"+first.token,number:1}}
+  ]);
   assert.equal(reveal.room.roundEndsAt-reveal.room.nextAt,15000);
 });
 
@@ -464,7 +473,13 @@ test("Survival breaks simultaneous elimination ties and awards the match to the 
   assert.equal(final.room.last.answer,second.episode);
   assert.equal(final.me.eliminated,true);
   assert.deepEqual(final.room.winners,[tied.me.id]);
-  assert.equal((await call(db,{...host,action:"reset"},tied.room.roundEndsAt)).room.phase,"waiting");
+  assert.deepEqual(final.room.survivalHistory.map(({number,tiebreak,correctPlayers})=>
+    ({number,tiebreak,correctPlayers})),[
+    {number:1,tiebreak:true,correctPlayers:[]},{number:2,tiebreak:false,correctPlayers:["Guest"]}
+  ]);
+  const reset=await call(db,{...host,action:"reset"},tied.room.roundEndsAt);
+  assert.equal(reset.room.phase,"waiting");
+  assert.deepEqual(reset.room.survivalHistory,[]);
 });
 
 test("Survival advances as soon as the remaining players submit after an elimination",async()=>{
@@ -484,6 +499,7 @@ test("Survival advances as soon as the remaining players submit after an elimina
   const next=await submit(guest,second,second.episode,reveal.room.nextAt);
   assert.equal(next.room.last.number,2);
   assert.equal(next.pendingRound.number,3);
+  assert.deepEqual(next.room.survivalHistory[1].correctPlayers,["Host","Guest"]);
 });
 
 test("Only joinable public lobbies are listed and locked rooms require their password",async()=>{

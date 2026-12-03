@@ -173,26 +173,31 @@
       :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same starting frames":"different starting frames")+(settings.memeReroll?" · "+settings.memeRerollLimit+" rerolls per round":"")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
-    const historyPanel=$("mp-speed-history"), historyList=$("mp-history-list"), history=s.speedHistory||[];
-    historyPanel.hidden=s.mode!=="speed"||!history.length;
+    const historyPanel=$("mp-speed-history"), historyList=$("mp-history-list"), history=s.speedHistory||s.survivalHistory||[];
+    historyPanel.hidden=!history.length;
     if(historyMatch!==s.match||historyCount>history.length){
       historyMatch=s.match;historyCount=0;historyList.replaceChildren();historyPanel.open=false;
     }
     $("mp-history-count").textContent="("+history.length+")";
     for(;historyCount<history.length;historyCount++){
-      const entry=history[historyCount],item=document.createElement("li"),answer=document.createElement("strong"),winner=document.createElement("span");
+      const entry=history[historyCount],item=document.createElement("li"),answer=document.createElement("strong"),roundResult=document.createElement("span");
+      item.setAttribute("data-round",String(entry.number));
       answer.textContent=answerLabel({answer:entry.episode,order:entry.order});
-      winner.textContent=entry.winnerName?entry.winnerName+" answered correctly":"Nobody answered correctly";
-      const caption=document.createElement("div");caption.className="mp-history-caption";caption.append(answer,winner);
-      if(entry.timeline){
+      const names=entry.correctPlayers||(entry.winnerName?[entry.winnerName]:[]);
+      roundResult.textContent=(names.length?names.join(", ")+" answered correctly":"Nobody answered correctly")+
+        (entry.tiebreak?" · Tiebreak: one life each.":"");
+      const caption=document.createElement("div");caption.className="mp-history-caption";caption.append(answer,roundResult);
+      const frames=entry.timeline||entry.images;
+      if(frames){
         const screenshots=document.createElement("details"),summary=document.createElement("summary");
         summary.textContent="Round screenshots";screenshots.append(summary);
+        let gallery;
         function populateScreenshots(){
-          if(screenshots.querySelector(".mp-history-images"))return;
-          const gallery=document.createElement("div");gallery.className="mp-history-images";
-          entry.timeline.forEach((frame,index)=>{
+          if(gallery)return;
+          gallery=document.createElement("div");gallery.className="mp-history-images";
+          frames.forEach((frame,index)=>{
             const figure=document.createElement("figure"),shot=document.createElement("img"),caption=document.createElement("figcaption");
-            caption.textContent=String.fromCharCode(65+index);
+            caption.textContent=entry.timeline?String.fromCharCode(65+index):String(index+1);
             shot.src=frame.image;shot.loading="lazy";shot.alt="Screenshot "+caption.textContent;figure.append(shot,caption);gallery.append(figure);
           });
           screenshots.append(gallery);
