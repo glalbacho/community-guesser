@@ -1,5 +1,5 @@
-import {EPISODES, secureRandomInt, json} from "./engine.js";
-import {COMMUNITY_FRAME_NUMBERS} from "./frames.js";
+import {EPISODES, secureRandomInt, json, configFrom, eligible, chooseFrames, shuffled,
+  makeOrderingRound, correctOrdering, timelineSolution} from "./engine.js";
 import {randomNickname, MAX_NICKNAME_LENGTH} from "./nicknames.js";
 import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
 
@@ -17,12 +17,15 @@ export const PREFETCH_COUNT=5;
 const SPEED_REVEAL_MS=500;
 const SURVIVAL_REVEAL_MS=3000;
 const sharedRound=s=>s.mode==="speed"||s.mode==="survival";
+const guessModes=new Set(["speed","timeAttack","survival"]);
+const guessConfig=s=>s.settings?.guess;
+const finiteSequence=s=>guessConfig(s)?.features.once;
 const survivors=s=>s.players.filter(p=>!p.left&&p.lives>0);
 class GameError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
 function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
-function settingsFrom(input={}){
+function settingsFrom(input={},mode){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
   const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,
@@ -43,18 +46,27 @@ function settingsFrom(input={}){
   requireThat(Number.isInteger(settings.drawingTime)&&settings.drawingTime>=15&&settings.drawingTime<=300,"Choose 15–300 seconds.");
   requireThat(Number.isInteger(settings.survivalLives)&&settings.survivalLives>=1&&settings.survivalLives<=10,"Choose 1–10 lives.");
   requireThat(Number.isInteger(settings.survivalTime)&&settings.survivalTime>=5&&settings.survivalTime<=120,"Choose 5–120 seconds per round.");
+  if(guessModes.has(mode)&&input.guess){
+    try {
+      settings.guess=configFrom({...input.guess,challenge:"custom"});
+    } catch(error) {
+      throw new GameError(error.message);
+    }
+  }
   return settings;
 }
 const settingsFor=s=>({...settingsFrom(),...s.settings});
 function speedFinished(s){
   const settings=settingsFor(s);
+  if(finiteSequence(s)&&s.index>=s.sequence.length)return true;
   return settings.winCondition==="rounds"?s.index>=settings.rounds:s.players.some(p=>p.score>=settings.targetScore);
 }
 function ensureBuffer(s){
+  if(finiteSequence(s))return;
   const index=sharedRound(s)?s.index:Math.max(0,...s.players.map(p=>p.index));
   while(s.sequence.length<=index+PREFETCH_COUNT){
-    const more=sequence();
-    if(more[0].episode===s.sequence.at(-1)?.episode)[more[0],more[1]]=[more[1],more[0]];
+    const more=sequence(guessConfig(s));
+    if(more.length>1&&more[0].episode&&more[0].episode===s.sequence.at(-1)?.episode)[more[0],more[1]]=[more[1],more[0]];
     s.sequence.push(...more);
   }
 }
@@ -122,13 +134,39 @@ export async function loadRoom(db,code,at=Date.now()){
 }
 function player(name,at){return {id:crypto.randomUUID(),token:crypto.randomUUID(),name,score:0,index:0,cooldownUntil:0,lastSeen:at,left:false};}
 function online(p,at){return !p.left&&at-p.lastSeen<OFFLINE;}
-function sequence(){
-  const list=EPISODES.slice();
-  for(let i=list.length-1;i>0;i--){const j=secureRandomInt(i+1);[list[i],list[j]]=[list[j],list[i]];}
-  return list.map(episode=>{
-    const frames=COMMUNITY_FRAME_NUMBERS[episode];
-    return {episode,frame:frames[secureRandomInt(frames.length)],token:crypto.randomUUID()};
+function sequence(config){
+  if(config?.format){
+    const sampler={config,cooldown:[]};
+    return Array.from({length:PREFETCH_COUNT+1},()=>{
+      const {episode,timeline}=makeOrderingRound(sampler);
+      return {episode,frame:timeline[0].frame,token:timeline[0].token,timeline};
+    });
+  }
+  const pool=config?eligible(config):EPISODES;
+  return shuffled(pool).map(episode=>{
+    const f=config?.features;
+    const [frame,...additional]=chooseFrames(episode,f?.three,f?.endTags,f?.noEndTags);
+    return {episode,frame,token:crypto.randomUUID(),
+      ...(additional.length?{additional:additional.map(frame=>({episode,frame,token:crypto.randomUUID()}))}:{}),
+      ...(f?.four?{distractors:shuffled(pool.filter(id=>id!==episode)).slice(0,f.hideSolved?pool.length:3),choicePosition:secureRandomInt(4)}:{})};
   });
+}
+function choicesFor(round,p){
+  if(!round.distractors)return;
+  const choices=round.distractors.filter(id=>!p.solved?.includes(id)).slice(0,3);
+  choices.splice(round.choicePosition%(choices.length+1),0,round.episode);
+  return choices;
+}
+function roundAnswer(s,index){
+  const round=s.sequence[index];
+  if(!round.timeline)return {answer:round.episode};
+  const config=guessConfig(s);
+  const solution=timelineSolution({config,current:round});
+  const size=config.format==="endTagPairs"?2:config.format==="episodeGroups"?4:solution.length;
+  const slots=solution.map(item=>String.fromCharCode(65+round.timeline.findIndex(frame=>frame.token===item.token)));
+  const groups=[];
+  for(let i=0;i<slots.length;i+=size)groups.push(slots.slice(i,i+size).join(" → "));
+  return {answer:round.episode??null,order:groups.join("  /  ")};
 }
 function finish(s,at){
   s.phase="finished";s.finishedAt=at;
@@ -141,21 +179,27 @@ function finish(s,at){
   s.winners=s.mode==="copyFrame"||s.mode==="telephone"?[]:players.filter(p=>p.score===best).map(p=>p.id);
 }
 function completeSpeedRound(s,winner){
-  const frame=s.sequence[s.index];
-  (s.speedHistory??=[]).push({number:s.index+1,episode:frame.episode,winner:winner?.id??null,winnerName:winner?.name??null});
+  const {answer:episode,order}=roundAnswer(s,s.index);
+  (s.speedHistory??=[]).push({number:s.index+1,episode,...(order?{order}:{}),winner:winner?.id??null,winnerName:winner?.name??null});
 }
 function completeSurvivalRound(s,at){
   const active=survivors(s);
   for(const p of active)if(!p.survivalCorrect)p.lives--;
   const tiebreak=active.length>1&&survivors(s).length===0;
   if(tiebreak)for(const p of active)p.lives=1;
-  s.last={answer:s.sequence[s.index].episode,number:s.index+1,tiebreak};
+  s.last={...roundAnswer(s,s.index),number:s.index+1,tiebreak};
   for(const p of active)delete p.survivalCorrect;
   if(survivors(s).length<=1){
     finish(s,at);
     return;
   }
   s.index++;
+  if(finiteSequence(s)&&s.index>=s.sequence.length){
+    finish(s,at);
+    const remaining=survivors(s),best=Math.max(...remaining.map(p=>p.lives));
+    s.winners=remaining.filter(p=>p.lives===best).map(p=>p.id);
+    return;
+  }
   s.nextAt=at+SURVIVAL_REVEAL_MS;
   s.roundEndsAt=s.nextAt+s.settings.survivalTime*1000;
   ensureBuffer(s);
@@ -188,7 +232,7 @@ function tick(s,at){
   if(s.mode==="memeBattle")return tickMeme(s,at,finish)||changed;
   if(s.mode==="speed"&&at>=s.nextAt&&at>=s.roundEndsAt){
     completeSpeedRound(s,null);
-    s.last={answer:s.sequence[s.index].episode,winner:null,until:at+SPEED_REVEAL_MS};
+    s.last={...roundAnswer(s,s.index),winner:null,until:at+SPEED_REVEAL_MS};
     s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
     for(const member of s.players)member.cooldownUntil=0;
     if(speedFinished(s))finish(s,at);else ensureBuffer(s);
@@ -203,10 +247,13 @@ function start(s,at){
   for(const p of s.players){
     p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
     delete p.survivalCorrect;
+    delete p.reveal;
+    delete p.solved;
     p.lives=s.mode==="survival"&&!p.left?settings.survivalLives:0;
   }
   s.settings=settings;s.speedHistory=[];
-  s.phase="playing";s.match=crypto.randomUUID();s.sequence=s.mode==="memeBattle"?[]:sequence();
+  s.phase="playing";s.match=crypto.randomUUID();
+  s.sequence=s.mode==="memeBattle"?[]:sequence(guessModes.has(s.mode)?settings.guess:undefined);
   if(isDrawing(s)){
     s.sequence=s.sequence.slice(0,ready.length);s.startsAt=at;s.endsAt=at+3600000;s.winners=[];s.last=null;
     s.drawing=createDrawingGame(ready.map(p=>p.id),s.sequence,{...s.settings,mode:s.mode},at);return;
@@ -227,11 +274,18 @@ function current(s,p,at){
   if(s.phase!=="playing"||at<s.startsAt||(s.endsAt!==null&&at>=s.endsAt))return null;
   if(sharedRound(s)&&at<s.nextAt)return null;
   const index=sharedRound(s)?s.index:p.index;
-  return roundAt(s,index);
+  return roundAt(s,index,p);
 }
-function roundAt(s,index){
+function roundAt(s,index,p){
   const frame=s.sequence[index];
-  return frame?{token:frame.token,image:"/api/multiplayer/frame/"+s.code+"/"+frame.token,number:index+1}:null;
+  if(!frame)return null;
+  const round={...imageLink(s,frame.token),number:index+1};
+  if(!p)return round;
+  if(frame.timeline)round.timeline=frame.timeline.map(item=>imageLink(s,item.token));
+  if(frame.additional)round.images=[imageLink(s,frame.token),...frame.additional.map(item=>imageLink(s,item.token))];
+  if(frame.distractors)round.choices=choicesFor(frame,p);
+  if(guessConfig(s)?.features.reveal)round.stage=p.reveal?.token===frame.token?p.reveal.stage:1;
+  return round;
 }
 function imageLink(state, token, type = "frame") {
   return {token, image: "/api/multiplayer/" + type + "/" + state.code + "/" + token};
@@ -261,9 +315,14 @@ function snapshot(row,p,at,extra={}){
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
       online:online(p,at),...(s.mode==="survival"?{lives:s.phase==="waiting"?settings.survivalLives:p.lives}:{}),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:sharedRound(s)?s.last||null:null,
-    ...(s.mode==="speed"?{speedHistory:(s.speedHistory||[]).map(entry=>({...entry,frame:roundAt(s,entry.number-1)}))}:{} )},
-    me:{id:p.id,...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing"},
-    round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index):null,
+    ...(s.mode==="speed"?{speedHistory:(s.speedHistory||[]).map(entry=>{
+      const index=entry.number-1;
+      const timeline=s.sequence[index]?.timeline;
+      return {...entry,frame:roundAt(s,index),...(timeline?{timeline:timeline.map(item=>imageLink(s,item.token))}:{})};
+    })}:{} )},
+    me:{id:p.id,...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
+      ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
+    round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
     prefetch:running&&s.mode!=="memeBattle"&&!isDrawing(s)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
     ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
     ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
@@ -271,7 +330,7 @@ function snapshot(row,p,at,extra={}){
 async function create(db,input,at){
   const name=nickname(input.name);
   requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
-  const settings=settingsFrom(input.settings);
+  const settings=settingsFrom(input.settings,input.mode);
   const visibility=lobbyVisibility(input.visibility??"private");
   const passwordHash=await newLobbyPassword(input.password??"");
   if(DRAWING_MODES.includes(input.mode)){await setupDrawingStorage(db);await cleanupDrawings(db,at);}
@@ -310,7 +369,7 @@ function drawingAction(s, p, input, upload, at) {
 }
 async function perform(db,input,at,upload){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","guess","skip","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","guess","skip","reveal","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at);
   if(input.action==="list")return listLobbies(db,at);
   let verifiedPassword;
@@ -351,7 +410,7 @@ async function perform(db,input,at,upload){
       case "settings":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
-        s.settings=settingsFrom(input.settings);s.mode=input.mode;
+        s.settings=settingsFrom(input.settings,input.mode);s.mode=input.mode;
         if(input.visibility!==undefined)s.visibility=lobbyVisibility(input.visibility);
         if(input.password!==undefined){
           if(updatedPassword===undefined)updatedPassword=await newLobbyPassword(input.password);
@@ -375,7 +434,7 @@ async function perform(db,input,at,upload){
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
         s.phase="waiting";s.sequence=[];s.speedHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
-      case "guess":case "skip":{
+      case "guess":case "skip":case "reveal":{
         requireThat(s.mode!=="memeBattle"&&!isDrawing(s),"Use the editor in this mode.");
         requireThat(s.phase==="playing","The game is not running.",409);
         requireThat(at>=s.startsAt,"The countdown is still running.",409);
@@ -385,10 +444,25 @@ async function perform(db,input,at,upload){
         requireThat(at>=p.cooldownUntil,"Wait for the answer lock to end.",429);
         const skip=input.action==="skip";
         requireThat(!skip||s.mode==="timeAttack","Skipping is only available in Time Attack.");
-        requireThat(skip||episodes.has(input.guess),"Choose an episode from the list.");
         const index=sharedRound(s)?s.index:p.index;
-        const answer=s.sequence[index].episode;
-        const correct=!skip&&input.guess===answer;
+        const config=guessConfig(s),entry=s.sequence[index];
+        if(input.action==="reveal"){
+          requireThat(round.stage&&input.stage===round.stage&&round.stage<5&&
+            (s.mode!=="survival"||p.lives>0&&p.survivalCorrect===undefined),"Cannot reveal more now.",409);
+          p.reveal={token:round.token,stage:round.stage+1};
+          changed=true;break;
+        }
+        let correct=false;
+        if(!skip&&entry.timeline){
+          correct=correctOrdering(config,entry,input.guess);
+          requireThat(correct!==null,"Submit each screenshot exactly once.");
+        }else if(!skip){
+          requireThat(episodes.has(input.guess)&&(!config||eligible(config).includes(input.guess))&&
+            !p.solved?.includes(input.guess)&&(!round.choices||round.choices.includes(input.guess)),
+            "Choose an episode from the list.");
+          correct=input.guess===entry.episode;
+        }
+        if(correct&&config?.features.hideSolved)(p.solved??=[]).push(entry.episode);
         if(s.mode==="survival"){
           requireThat(p.lives>0,"You have been eliminated.",409);
           requireThat(p.survivalCorrect===undefined,"You have already submitted a guess.",409);
@@ -396,18 +470,19 @@ async function perform(db,input,at,upload){
           changed=true;break;
         }
         extra.outcome={correct,skipped:skip};
-        if(correct)p.score++;
+        if(correct)p.score+=round.stage?6-round.stage:1;
         else p.cooldownUntil=at+3000;
         if(s.mode==="speed"&&correct){
           completeSpeedRound(s,p);
-          s.last={answer,winner:p.id,until:at+SPEED_REVEAL_MS};
+          s.last={...roundAnswer(s,index),winner:p.id,until:at+SPEED_REVEAL_MS};
           s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
           for(const member of s.players)member.cooldownUntil=0;
           if(speedFinished(s))finish(s,at);else ensureBuffer(s);
         }else if(s.mode==="timeAttack"){
-          extra.outcome.answer=answer;
+          Object.assign(extra.outcome,roundAnswer(s,index));
           p.index++;
           ensureBuffer(s);
+          if(finiteSequence(s)&&s.players.every(member=>member.left||member.index>=s.sequence.length))finish(s,at);
         }
         changed=true;break;
       }
@@ -491,6 +566,16 @@ export function allowedFrame(state,token,at=Date.now(),credential){
   }
   const index=sharedRound(state)?state.index
     :Math.max(0,...state.players.map(p=>p.index));
-  return state.sequence.slice(0,index+1+PREFETCH_COUNT).find(frame=>frame.token===token)||null;
+  for(const round of state.sequence.slice(0,index+1+PREFETCH_COUNT)){
+    if(round.timeline){
+      const frame=round.timeline.find(item=>item.token===token);
+      if(frame)return frame;
+    }else{
+      if(round.token===token)return round;
+      const frame=round.additional?.find(item=>item.token===token);
+      if(frame)return frame;
+    }
+  }
+  return null;
 }
 

@@ -139,12 +139,12 @@ function weightedPicks(s,pool,count){
   rememberEpisodes(s,selected);
   return selected;
 }
-function shuffled(array) {
+export function shuffled(array) {
   const a=array.slice();
   for(let i=a.length-1;i>0;i--){const j=secureRandomInt(i+1);[a[i],a[j]]=[a[j],a[i]];}
   return a;
 }
-function chooseFrames(episode,three=false,endTags=false,excludeTags=false) {
+export function chooseFrames(episode,three=false,endTags=false,excludeTags=false) {
   const all=COMMUNITY_FRAME_NUMBERS[episode];
   const frames=endTags?tagFrames(episode):excludeTags?bodyFrames(episode):all;
   if(!Array.isArray(frames)||!frames.length)throw new Error("Frame catalogue is empty.");
@@ -217,6 +217,49 @@ async function dailyEpisode(db,key,excluded=[]) {
   const actual=await db.prepare("SELECT episode,frame FROM cg_daily WHERE key=?").bind(key).first();
   return {episode:actual.episode,frame:Number(actual.frame)};
 }
+export function makeOrderingRound(s){
+  const c=s.config;
+  if(grouping(c)){
+    const count=formatFor(c)==="endTagPairs"?4:3;
+    const pool=eligible(c).filter(ep=>bodyFrames(ep).length>=9&&tagFrames(ep).length>0);
+    if(pool.length<count)throw new Error("Choose seasons with at least "+count+" eligible episodes.");
+    const picks=weightedPicks(s,pool,count);
+    const items=shuffled(picks.flatMap(ep=>{
+      const scenes=count===4?[oneOf(bodyFrames(ep))]:episodeTimelineFrames(ep,true);
+      return [...scenes,oneOf(tagFrames(ep))].map(frame=>imageEntry(ep,frame));
+    }));
+    return {timeline:items,images:items};
+  }
+  if(formatFor(c)==="episodeTimeline"){
+    const pool=eligible(c).filter(episode=>(noEndTags(c)?bodyFrames(episode):COMMUNITY_FRAME_NUMBERS[episode]).length>=9);
+    const episode=weightedPicks(s,pool,1)[0];
+    const chronological=episodeTimelineFrames(episode,noEndTags(c));
+    const items=chronological.map(frame=>imageEntry(episode,frame));
+    let order;
+    if(secureChance(1,10))order=items.slice();
+    else{
+      order=shuffled(items);
+      if(order.every((entry,i)=>entry.token===items[i].token))
+        [order[0],order[1]]=[order[1],order[0]];
+    }
+    return {episode,timeline:order,images:order};
+  }
+  if(formatFor(c)==="timeline"){
+    const pool=eligible(c);
+    if(pool.length<3)throw new Error("Choose at least three eligible episodes.");
+    const picks=weightedPicks(s,pool,3);
+    const chronological=picks.slice().sort((a,b)=>EPISODES.indexOf(a)-EPISODES.indexOf(b));
+    let order;
+    if(secureChance(1,10))order=chronological.slice();
+    else {
+      order=shuffled(picks);
+      if(order.every((id,i)=>id===chronological[i]))
+        [order[0],order[1]]=[order[1],order[0]];
+    }
+    const items=order.map(episode=>imageEntry(episode,chooseFrames(episode,false,false,noEndTags(c))[0]));
+    return {timeline:items,images:items};
+  }
+}
 async function makeRound(db,s) {
   const c=s.config;
   if(c.challenge==="communityle"){
@@ -234,49 +277,7 @@ async function makeRound(db,s) {
     s.current={episode:selected.episode,images:[imageEntry(selected.episode,selected.frame)]};
     return;
   }
-  if(grouping(c)){
-    const count=formatFor(c)==="endTagPairs"?4:3;
-    const pool=eligible(c).filter(ep=>bodyFrames(ep).length>=9&&tagFrames(ep).length>0);
-    if(pool.length<count)throw new Error("Choose seasons with at least "+count+" eligible episodes.");
-    const picks=weightedPicks(s,pool,count);
-    const items=shuffled(picks.flatMap(ep=>{
-      const scenes=count===4?[oneOf(bodyFrames(ep))]:episodeTimelineFrames(ep,true);
-      return [...scenes,oneOf(tagFrames(ep))].map(frame=>imageEntry(ep,frame));
-    }));
-    s.current={timeline:items,images:items};
-    return;
-  }
-  if(formatFor(c)==="episodeTimeline"){
-    const pool=eligible(c).filter(episode=>(noEndTags(c)?bodyFrames(episode):COMMUNITY_FRAME_NUMBERS[episode]).length>=9);
-    const episode=weightedPicks(s,pool,1)[0];
-    const chronological=episodeTimelineFrames(episode,noEndTags(c));
-    const items=chronological.map(frame=>imageEntry(episode,frame));
-    let order;
-    if(secureChance(1,10))order=items.slice();
-    else{
-      order=shuffled(items);
-      if(order.every((entry,i)=>entry.token===items[i].token))
-        [order[0],order[1]]=[order[1],order[0]];
-    }
-    s.current={episode,timeline:order,images:order};
-    return;
-  }
-  if(formatFor(c)==="timeline"){
-    const pool=eligible(c);
-    if(pool.length<3)throw new Error("Choose at least three eligible episodes.");
-    const picks=weightedPicks(s,pool,3);
-    const chronological=picks.slice().sort((a,b)=>EPISODES.indexOf(a)-EPISODES.indexOf(b));
-    let order;
-    if(secureChance(1,10))order=chronological.slice();
-    else {
-      order=shuffled(picks);
-      if(order.every((id,i)=>id===chronological[i]))
-        [order[0],order[1]]=[order[1],order[0]];
-    }
-    const items=order.map(episode=>imageEntry(episode,chooseFrames(episode,false,false,noEndTags(c))[0]));
-    s.current={timeline:items,images:items};
-    return;
-  }
+  if(ordering(c)){s.current=makeOrderingRound(s);return;}
   const pool=eligible(c);
   const neverRepeat=c.challenge==="one110"||c.challenge==="custom"&&c.features.once;
   let episode;
@@ -299,10 +300,27 @@ async function makeRound(db,s) {
   ]):undefined;
   s.current={episode,images:frames,...(choices?{choices}:{})};
 }
-function timelineSolution(s){
+export function timelineSolution(s){
   return s.current.timeline.slice().sort((a,b)=>formatFor(s.config)==="episodeTimeline"?a.frame-b.frame:
     EPISODES.indexOf(a.episode)-EPISODES.indexOf(b.episode)||a.frame-b.frame)
     .map(im=>({token:im.token,episode:im.episode}));
+}
+// A null result denotes a malformed submission, as distinct from a wrong order.
+export function correctOrdering(config,round,guess){
+  const tokens=round.timeline.map(item=>item.token);
+  if(!Array.isArray(guess)||guess.length!==tokens.length||
+    new Set(guess).size!==tokens.length||!guess.every(token=>tokens.includes(token)))return null;
+  if(!grouping(config)){
+    return timelineSolution({config,current:round}).every((item,i)=>item.token===guess[i]);
+  }
+  const size=formatFor(config)==="endTagPairs"?2:4;
+  const byToken=new Map(round.timeline.map(item=>[item.token,item]));
+  for(let i=0;i<guess.length;i+=size){
+    const group=guess.slice(i,i+size).map(token=>byToken.get(token));
+    if(!group.every(item=>item.episode===group[0].episode)||
+      (size===4&&!group.every((item,k)=>k===0||item.frame>group[k-1].frame)))return false;
+  }
+  return true;
 }
 export function publicState(s) {
   const current=s.current;
@@ -425,22 +443,8 @@ export async function action(db,payload) {
   }
   let correct=false,guess=payload.guess;
   if(ordering(c)){
-    const tokens=s.current.timeline.map(x=>x.token);
-    if(!Array.isArray(guess)||guess.length!==tokens.length||new Set(guess).size!==tokens.length||
-      !guess.every(token=>tokens.includes(token)))return json({error:"Invalid timeline order."},400);
-    if(grouping(c)){
-      const size=formatFor(c)==="endTagPairs"?2:4;
-      const byToken=new Map(s.current.timeline.map(im=>[im.token,im]));
-      correct=true;
-      for(let i=0;i<guess.length;i+=size){
-        const group=guess.slice(i,i+size).map(token=>byToken.get(token));
-        if(!group.every(im=>im.episode===group[0].episode)||
-          (size===4&&!group.every((im,k)=>k===0||im.frame>group[k-1].frame)))correct=false;
-      }
-    }else{
-      const expected=timelineSolution(s).map(x=>x.token);
-      correct=guess.every((id,i)=>id===expected[i]);
-    }
+    correct=correctOrdering(s.config,s.current,guess);
+    if(correct===null)return json({error:"Invalid timeline order."},400);
   } else {
     if(typeof guess!=="string"||!EPISODE_SET.has(guess)||
       c.challenge==="custom"&&!eligible(c).includes(guess)||

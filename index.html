@@ -261,7 +261,7 @@
           <label for="mp-visibility">Visibility<select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></label>
           <label for="mp-create-password"><span id="mp-password-label">Lobby password (optional)</span><input id="mp-create-password" type="password" maxlength="64" autocomplete="new-password"></label>
           <label id="mp-remove-password-label" hidden><input id="mp-remove-password" type="checkbox"> Remove lobby password</label>
-          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
+          <label for="mp-create-mode">Game mode<select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></label>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <label for="mp-win-condition">Game ends<select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></label>
             <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
@@ -285,12 +285,44 @@
             <label id="mp-decreasing-option" class="mp-checkbox" hidden><input id="mp-decreasing-time" type="checkbox" disabled> Shorten the drawing time each round</label>
           </div>
         </div>
+        <details id="mp-advanced" class="mp-advanced">
+          <summary>Advanced settings</summary>
+          <button type="button" class="mp-button secondary" id="mp-use-custom" hidden>Use my Custom Game settings</button>
+          <label for="mp-game-type">Game type<select id="mp-game-type">
+            <option value="">Episode guessing</option><option value="timeline">Timeline Challenge</option>
+            <option value="episodeTimeline">Episode Timeline</option><option value="endTagPairs">End Tag Match</option>
+            <option value="episodeGroups">Mixed Episode Timeline</option>
+          </select></label>
+          <fieldset class="mp-advanced-options"><legend>Include seasons</legend>
+            <label><input id="mp-season-1" type="checkbox" checked> Season 1</label>
+            <label><input id="mp-season-2" type="checkbox" checked> Season 2</label>
+            <label><input id="mp-season-3" type="checkbox" checked> Season 3</label>
+            <label><input id="mp-season-4" type="checkbox" checked> Season 4</label>
+            <label><input id="mp-season-5" type="checkbox" checked> Season 5</label>
+            <label><input id="mp-season-6" type="checkbox" checked> Season 6</label>
+          </fieldset>
+          <fieldset class="mp-advanced-options"><legend>Guessing</legend>
+            <label><input id="mp-feature-four" type="checkbox"> Four Choices</label>
+            <label><input id="mp-feature-numbers" type="checkbox"> Episode numbers only</label>
+          </fieldset>
+          <fieldset class="mp-advanced-options"><legend>Image mechanics</legend>
+            <label><input id="mp-feature-endTags" type="checkbox"> End tags only</label>
+            <label><input id="mp-feature-noEndTags" type="checkbox"> No end tags</label>
+            <label><input id="mp-feature-three" type="checkbox"> Three screenshots</label>
+            <label><input id="mp-feature-reveal" type="checkbox"> Progressive Reveal</label>
+            <label><input id="mp-feature-distort" type="checkbox"> Impossible effects</label>
+          </fieldset>
+          <fieldset class="mp-advanced-options"><legend>Extra rules</legend>
+            <label><input id="mp-feature-once" type="checkbox"> Every episode once</label>
+            <label id="mp-hide-solved" hidden><input id="mp-feature-hideSolved" type="checkbox"> Hide correctly guessed episodes</label>
+          </fieldset>
+        </details>
         <div class="mp-actions"><button id="mp-setup-back" type="button" class="mp-button secondary">Back</button><button id="mp-confirm-create" type="submit" class="mp-button">Enter lobby</button></div>
       </form>
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
-        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option><option value="memeBattle">Meme Battle</option><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></select></label>
+        <label id="mp-mode-setting" class="mp-mode-setting" for="mp-mode">Game mode<select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></label>
         <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
@@ -301,9 +333,20 @@
       </section>
       <section id="mp-game" class="mp-card" hidden>
         <div id="mp-clock" class="mp-clock" role="timer"></div>
-        <div class="mp-frame"><img id="mp-image" alt="Guess the Community episode" hidden><div id="mp-image-status" class="mp-image-status">Waiting for the game…</div></div>
+        <div id="mp-frame-view" class="mp-frame"><img id="mp-image" alt="Guess the Community episode" hidden><canvas id="mp-image-effect" role="img" aria-label="Obscured Community screenshot" hidden></canvas><div id="mp-image-status" class="mp-image-status">Waiting for the game…</div></div>
+        <div id="mp-frame-controls" class="mp-round-tools" hidden>
+          <button type="button" class="mp-button secondary" id="mp-prev-frame" aria-label="Previous screenshot">‹</button>
+          <span id="mp-frame-count" aria-live="polite"></span>
+          <button type="button" class="mp-button secondary" id="mp-next-frame" aria-label="Next screenshot">›</button>
+        </div>
+        <div id="mp-reveal-controls" class="mp-round-tools" hidden>
+          <button type="button" class="mp-button secondary" id="mp-reveal-more">Reveal more</button>
+          <span id="mp-reveal-stage" aria-live="polite"></span>
+        </div>
+        <p id="mp-timeline-instructions" hidden></p>
+        <div id="mp-timeline" class="mp-timeline" aria-label="Arrange screenshots" hidden></div>
         <form id="mp-guess-form" class="mp-guess-form">
-          <div class="mp-search"><input id="mp-guess" autocomplete="off" spellcheck="false" aria-label="Episode" role="combobox" aria-autocomplete="list" aria-controls="mp-suggestions" aria-expanded="false" placeholder="Guess the episode" disabled><div id="mp-suggestions" class="mp-suggestions" role="listbox" hidden></div></div>
+          <div id="mp-choices" class="mp-choices" aria-label="Episode choices" hidden></div><div id="mp-search" class="mp-search"><input id="mp-guess" autocomplete="off" spellcheck="false" aria-label="Episode" role="combobox" aria-autocomplete="list" aria-controls="mp-suggestions" aria-expanded="false" placeholder="Guess the episode" disabled><div id="mp-suggestions" class="mp-suggestions" role="listbox" hidden></div></div>
           <button id="mp-guess-submit" type="submit" class="mp-button" disabled>Guess</button><button id="mp-skip" type="button" class="mp-button secondary" hidden>Skip</button>
         </form>
         <p id="mp-answer-status" class="mp-answer-status" role="status" aria-live="polite"></p>
@@ -461,6 +504,7 @@
         </div>
         <div class="meme-actions">
           <button type="button" class="meme-download" id="meme-download" disabled>↓ Download PNG</button>
+          <button type="button" class="meme-back meme-competitive" id="meme-competitive">Play competitively</button>
           <p id="meme-status" class="meme-status" role="status" aria-live="polite">Choose a frame and add your caption.</p>
         </div>
       </div>

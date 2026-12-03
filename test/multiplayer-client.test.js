@@ -4,6 +4,7 @@ import vm from "node:vm";
 import {readFileSync} from "node:fs";
 import {database} from "./helpers/d1-sqlite.js";
 import {multiplayerAction,loadRoom} from "../src/server/multiplayer.js";
+import {timelineSolution} from "../src/server/engine.js";
 
 const source=readFileSync(new URL("../js/multiplayer.js",import.meta.url),"utf8");
 const preloadSource=readFileSync(new URL("../js/multiplayer-preload.js",import.meta.url),"utf8");
@@ -76,6 +77,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
     frame:()=>elements.get("mp-image").getAttribute("data-round"),
     node:id=>elements.get(id),
     async event(id,type){elements.get(id).events.get(type)?.({preventDefault(){},key:""});await settle();},
+    async openMemeLobby(layout){listeners.get("community:create-meme-lobby")({detail:{layout}});await settle();},
     async setHidden(hidden){document.hidden=hidden;listeners.get("visibilitychange")();await settle();},
     async pulse(ms=1000){for(const timer of [...timers.values()])if(timer.ms===ms)timer.fn();await settle();},
     async answer(value){elements.get("mp-guess").value=value;elements.get("mp-guess").events.get("input")?.();await this.event("mp-guess-form","submit");},
@@ -159,6 +161,82 @@ test("Lobby polling slows while waiting or hidden and refreshes when the tab ret
   await host.setHidden(true);
   h.clock.at+=301;await host.pulse(100);await host.pulse();
   assert.equal(polls(),playing+1);
+});
+
+test("A saved Custom Game imports seasons and mechanics without opening Advanced by default",async()=>{
+  const db=database(),clock={at:Date.now()};
+  const storage=new Map([["community-guesser-custom-v1",JSON.stringify({lives:9,seasons:[2,3],features:{four:true,numbers:true,three:true}})]]);
+  const host=client(db,clock,{storage});
+  await host.event("mp-create","click");
+  assert.equal(host.node("mp-advanced").open,false);
+  assert.equal(host.node("mp-use-custom").hidden,false);
+  await host.event("mp-use-custom","click");
+  assert.equal(host.node("mp-advanced").open,true);
+  await host.event("mp-create-form","submit");
+  const settings=host.apiRequests.find(request=>request.action==="create").settings;
+  assert.deepEqual(settings.guess.seasons,[2,3]);
+  assert.equal(settings.guess.features.four,true);
+  assert.equal(settings.guess.features.numbers,true);
+  assert.equal(settings.guess.features.three,true);
+  assert.equal(settings.survivalLives,undefined);
+  await host.event("mp-edit-settings","click");
+  assert.equal(host.node("mp-advanced").open,false);
+  assert.equal(host.node("mp-season-1").checked,false);
+  assert.equal(host.node("mp-season-2").checked,true);
+});
+
+test("Timeline cards can be swapped and submitted while Speed still awards the round to the first solver",async()=>{
+  const h=await pair("speed",{"mp-game-type":"timeline"});
+  const s=await begin(h),first=s.sequence[0];
+  const order=timelineSolution({config:s.settings.guess,current:first}).map(frame=>frame.token);
+  const tokens=first.timeline.map(frame=>frame.token);
+  const board=h.host.node("mp-timeline");
+  assert.equal(board.hidden,false);
+  assert.equal(board.children.length,3);
+  assert.equal(h.host.node("mp-search").hidden,true);
+  for(const [position,token] of order.entries()){
+    const from=tokens.indexOf(token);
+    if(position===from)continue;
+    board.children[position].events.get("click")();
+    board.children[from].events.get("click")();
+    [tokens[position],tokens[from]]=[tokens[from],tokens[position]];
+  }
+  await h.host.event("mp-guess-form","submit");
+  const after=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  assert.equal(after.speedHistory.length,1);
+  assert.equal(after.players.find(player=>player.id===s.host).score,1);
+});
+
+test("Four Choices can replace typing while three screenshots and Progressive Reveal stay usable",async()=>{
+  const h=await pair("speed",{
+    "mp-feature-four":true,"mp-feature-numbers":true,"mp-feature-three":true,"mp-feature-reveal":true
+  });
+  const state=await begin(h),host=h.host,round=state.sequence[0];
+  assert.equal(host.node("mp-search").hidden,true);
+  assert.equal(host.node("mp-choices").children.length,4);
+  assert.ok(host.node("mp-choices").children.every(choice=>/^S\d\dE\d\d$/.test(choice.textContent)));
+  assert.equal(host.node("mp-frame-count").textContent,"1 / 3");
+  await host.event("mp-next-frame","click");
+  assert.equal(host.node("mp-frame-count").textContent,"2 / 3");
+  await host.event("mp-reveal-more","click");
+  assert.match(host.node("mp-reveal-stage").textContent,/2 \/ 5/);
+  const correct=host.node("mp-choices").children.find(choice=>choice.textContent===round.episode);
+  correct.events.get("click")();await settle();
+  const scored=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  assert.equal(scored.players.find(player=>player.id===state.host).score,4);
+});
+
+test("The competitive Meme shortcut opens the selected layout without Advanced guessing settings",async()=>{
+  const db=database(),clock={at:Date.now()},clientView=client(db,clock);
+  await clientView.openMemeLobby(4);
+  assert.equal(clientView.node("mp-create-form").hidden,false);
+  assert.equal(clientView.node("mp-create-mode").value,"memeBattle");
+  assert.equal(clientView.node("mp-meme-frames").value,"4");
+  assert.equal(clientView.node("mp-advanced").hidden,true);
+  await clientView.event("mp-create-form","submit");
+  const settings=clientView.apiRequests.find(request=>request.action==="create").settings;
+  assert.equal(settings.memeFrames,4);
+  assert.equal(settings.guess,undefined);
 });
 
 test("Time Attack clients advance independently, enforce the wrong-answer lock, finish together and return to a lobby",async()=>{

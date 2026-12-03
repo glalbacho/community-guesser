@@ -1331,6 +1331,11 @@
   highscoresRefresh.addEventListener("click",()=>{if(highscoresOpenState)loadAllHighscores();});
   memeOpen.addEventListener("click",()=>navigateTo("meme"));
   memeBack.addEventListener("click",()=>navigateTo("game"));
+  $("meme-competitive")?.addEventListener("click",()=>{
+    const layout=memeView.querySelector('[data-meme-layout][aria-pressed="true"]')?.getAttribute("data-meme-layout");
+    navigateTo("multiplayer");
+    document.dispatchEvent(new CustomEvent("community:create-meme-lobby",{detail:{layout:layout==="4"?4:1}}));
+  });
   multiplayerOpen?.addEventListener("click",()=>navigateTo("multiplayer"));
   $("multiplayer-back")?.addEventListener("click",()=>navigateTo("game"));
   const memePicker=$("meme-frame-picker"),memePickerGrid=$("meme-picker-grid");

@@ -4,6 +4,7 @@ import {database} from "./helpers/d1-sqlite.js";
 import {multiplayerAction,loadRoom,allowedFrame} from "../src/server/multiplayer.js";
 import {onRequest as multiplayerApi} from "../functions/api/multiplayer.js";
 import {onRequestGet as multiplayerFrame} from "../functions/api/multiplayer/frame/[room]/[token].js";
+import {timelineSolution} from "../src/server/engine.js";
 
 const BASE=Date.now();
 async function call(db,input,at=BASE){
@@ -26,6 +27,90 @@ async function playing(mode="speed",settings){
   assert.equal(started.status,200);
   return {...h,started,at:started.room.startsAt};
 }
+
+test("Advanced Speed settings filter the season, enforce Four Choices and score the player's reveal stage",async()=>{
+  const {db,host,guest,at}=await playing("speed",{
+    rounds:1,guess:{seasons:[6],features:{four:true,three:true,noEndTags:true,reveal:true}}
+  });
+  const a=await call(db,{...host,action:"state"},at),b=await call(db,{...guest,action:"state"},at);
+  const state=await hidden(db,host.code,at),first=state.sequence[0];
+  assert.ok(state.sequence.every(frame=>frame.episode.startsWith("S06")));
+  assert.equal(first.additional.length,2);
+  assert.equal(new Set([first.frame,...first.additional.map(frame=>frame.frame)]).size,3);
+  assert.ok(first.additional.every(frame=>allowedFrame(state,frame.token,at)?.episode===first.episode));
+  assert.equal(a.round.choices.length,4);
+  assert.deepEqual(a.round.choices,b.round.choices);
+  assert.ok(a.round.choices.every(answer=>answer.startsWith("S06")));
+  assert.ok(a.round.choices.includes(first.episode));
+  assert.equal(a.round.images.length,3);
+  const answer={match:state.match,round:first.token};
+  const unlisted=state.sequence.find(round=>!a.round.choices.includes(round.episode)).episode;
+  assert.equal((await call(db,{...host,...answer,action:"guess",guess:unlisted},at)).status,400);
+  const revealed=await call(db,{...host,...answer,action:"reveal",stage:1},at);
+  assert.equal(revealed.round.stage,2);
+  assert.equal((await call(db,{...guest,action:"state"},at)).round.stage,1);
+  const results=await Promise.all([host,guest].map(player=>
+    call(db,{...player,...answer,action:"guess",guess:first.episode},at)));
+  const winner=results.findIndex(result=>result.outcome?.correct);
+  assert.ok(winner>=0);
+  assert.equal(results.filter(result=>result.outcome?.correct).length,1);
+  assert.equal(results[winner].room.players.reduce((sum,p)=>sum+p.score,0),winner===0?4:5);
+  assert.equal(results[winner].room.phase,"finished");
+});
+
+test("All Custom Game order and matching formats play as timed multiplayer challenges",async()=>{
+  for(const [format,count] of [["timeline",3],["episodeTimeline",3],["endTagPairs",8],["episodeGroups",12]]){
+    const {db,host,guest,at}=await playing("timeAttack",{guess:{format,seasons:[4]}});
+    const a=await call(db,{...host,action:"state"},at),b=await call(db,{...guest,action:"state"},at);
+    const state=await hidden(db,host.code,at),first=state.sequence[0];
+    assert.equal(a.round.timeline.length,count);
+    assert.deepEqual(a.round,b.round);
+    assert.ok(first.timeline.every(frame=>frame.episode.startsWith("S04")));
+    assert.ok(!JSON.stringify(a.round).includes("S04E"));
+    const order=timelineSolution({config:state.settings.guess,current:first}).map(frame=>frame.token);
+    const action={...host,action:"guess",match:state.match,round:first.token};
+    assert.equal((await call(db,{...action,guess:order.map(()=>order[0])},at)).status,400);
+    const won=await call(db,{...action,guess:order},at);
+    assert.equal(won.outcome.correct,true);
+    assert.equal(won.round.number,2);
+    assert.equal((await call(db,{...guest,action:"state"},at)).round.number,1);
+  }
+});
+
+test("Survival ordering rounds cost a life for a wrong order and keep the shared deadline",async()=>{
+  const {db,host,guest,at}=await playing("survival",{survivalLives:2,survivalTime:7,guess:{format:"episodeTimeline",seasons:[2]}});
+  const state=await hidden(db,host.code,at),first=state.sequence[0];
+  const action={action:"guess",match:state.match,round:first.token};
+  const solution=timelineSolution({config:state.settings.guess,current:first}).map(frame=>frame.token);
+  await call(db,{...host,...action,guess:solution},at);
+  await call(db,{...guest,...action,guess:solution.slice().reverse()},at);
+  const next=await call(db,{...host,action:"state"},at+7000);
+  assert.equal(next.room.phase,"playing");
+  assert.equal(next.room.last.number,1);
+  assert.equal(next.room.players.find(player=>player.id===next.me.id).lives,2);
+  assert.equal(next.room.players.find(player=>player.id!==next.me.id).lives,1);
+});
+
+test("Every episode once finishes a short season without refilling the sequence",async()=>{
+  const {db,host,guest,at}=await playing("timeAttack",{guess:{seasons:[6],features:{once:true,four:true,hideSolved:true}}});
+  const state=await hidden(db,host.code,at);
+  const sequence=state.sequence;
+  assert.equal(sequence.length,13);
+  assert.equal(new Set(sequence.map(frame=>frame.episode)).size,13);
+  for(const [i,frame] of sequence.entries()){
+    const result=await call(db,{...host,action:"guess",match:state.match,round:frame.token,guess:frame.episode},at+i);
+    assert.equal(result.outcome.correct,true);
+    assert.ok(!result.round?.choices.some(id=>result.me.solved.includes(id)));
+  }
+  const waiting=await call(db,{...host,action:"state"},at+14);
+  assert.equal(waiting.me.done,true);
+  assert.equal(waiting.room.phase,"playing");
+  for(const [i,frame] of sequence.entries()){
+    const result=await call(db,{...guest,action:"guess",match:state.match,round:frame.token,guess:frame.episode},at+20+i);
+    assert.equal(result.outcome.correct,true);
+  }
+  assert.equal((await call(db,{...host,action:"state"},at+34)).room.phase,"finished");
+});
 
 test("Lobby creation/joining authenticates private seats and never publishes their credentials",async()=>{
   const {db,host,guest,created}=await lobby();
