@@ -43,6 +43,8 @@ test("Advanced Speed settings filter the season, enforce Four Choices and score 
   assert.ok(a.round.choices.every(answer=>answer.startsWith("S06")));
   assert.ok(a.round.choices.includes(first.episode));
   assert.equal(a.round.images.length,3);
+  assert.equal(a.prefetch[0].images.length,3);
+  assert.equal(a.prefetch[0].choices,undefined);
   const answer={match:state.match,round:first.token};
   const unlisted=state.sequence.find(round=>!a.round.choices.includes(round.episode)).episode;
   assert.equal((await call(db,{...host,...answer,action:"guess",guess:unlisted},at)).status,400);
@@ -77,16 +79,24 @@ test("All Custom Game order and matching formats play as timed multiplayer chall
   }
 });
 
-test("Survival ordering rounds cost a life for a wrong order and keep the shared deadline",async()=>{
+test("Survival resolves simultaneous submissions early and reveals the completed ordering round once",async()=>{
   const {db,host,guest,at}=await playing("survival",{survivalLives:2,survivalTime:7,guess:{format:"episodeTimeline",seasons:[2]}});
   const state=await hidden(db,host.code,at),first=state.sequence[0];
   const action={action:"guess",match:state.match,round:first.token};
   const solution=timelineSolution({config:state.settings.guess,current:first}).map(frame=>frame.token);
-  await call(db,{...host,...action,guess:solution},at);
-  await call(db,{...guest,...action,guess:solution.slice().reverse()},at);
-  const next=await call(db,{...host,action:"state"},at+7000);
+  const submissions=await Promise.all([
+    call(db,{...host,...action,guess:solution},at),
+    call(db,{...guest,...action,guess:solution.slice().reverse()},at)
+  ]);
+  assert.ok(submissions.every(result=>result.status===200));
+  assert.equal(submissions.filter(result=>result.room.last?.number===1).length,1);
+  const next=await call(db,{...host,action:"state"},at+1);
   assert.equal(next.room.phase,"playing");
   assert.equal(next.room.last.number,1);
+  assert.equal(next.room.nextAt,at+3000);
+  assert.equal(next.room.roundEndsAt,next.room.nextAt+7000);
+  assert.equal(next.pendingRound.number,2);
+  assert.equal((await call(db,{...guest,...action,guess:solution},next.room.nextAt)).notice,"That round has already ended.");
   assert.equal(next.room.players.find(player=>player.id===next.me.id).lives,2);
   assert.equal(next.room.players.find(player=>player.id!==next.me.id).lives,1);
 });
@@ -455,6 +465,25 @@ test("Survival breaks simultaneous elimination ties and awards the match to the 
   assert.equal(final.me.eliminated,true);
   assert.deepEqual(final.room.winners,[tied.me.id]);
   assert.equal((await call(db,{...host,action:"reset"},tied.room.roundEndsAt)).room.phase,"waiting");
+});
+
+test("Survival advances as soon as the remaining players submit after an elimination",async()=>{
+  const {db,host,guest}=await lobby("survival",{survivalLives:1});
+  const joined=await call(db,{code:host.code,action:"join",name:"Third player"});
+  const spectator={code:host.code,token:joined.credentials.token};
+  const started=await call(db,{...host,action:"start"});
+  const at=started.room.startsAt;
+  const {sequence}=await hidden(db,host.code,at);
+  const submit=(player,frame,guess,time)=>call(db,{...player,action:"guess",match:started.room.match,round:frame.token,guess},time);
+  const [first,second]=sequence;
+  await Promise.all([submit(host,first,first.episode,at),submit(guest,first,first.episode,at)]);
+  const reveal=await submit(spectator,first,second.episode,at);
+  assert.equal(reveal.me.eliminated,true);
+  assert.equal(reveal.room.phase,"playing");
+  await submit(host,second,second.episode,reveal.room.nextAt);
+  const next=await submit(guest,second,second.episode,reveal.room.nextAt);
+  assert.equal(next.room.last.number,2);
+  assert.equal(next.pendingRound.number,3);
 });
 
 test("Only joinable public lobbies are listed and locked rooms require their password",async()=>{

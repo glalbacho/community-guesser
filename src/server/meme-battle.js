@@ -95,6 +95,19 @@ function voting(s, at) {
   m.startsAt = at;
   m.endsAt = at + VOTE_MS;
 }
+function allVotesSubmitted(s) {
+  const m = s.meme;
+  if (m.phase === "vote") {
+    const entry = m.entries[m.presented];
+    const voters = players(s).filter(p => p.id !== entry.author);
+    return voters.length > 0 && voters.every(p => m.ballots[p.id]?.[entry.id] !== undefined);
+  }
+  if (m.phase === "favorite") {
+    const voters = players(s).filter(p => m.entries.some(entry => entry.author !== p.id));
+    return voters.length > 0 && voters.every(p => m.favorites?.[p.id]);
+  }
+  return false;
+}
 export function tickMeme(s, at, finish) {
   const m = s.meme;
   if (!m) return false;
@@ -113,9 +126,9 @@ export function tickMeme(s, at, finish) {
     return true;
   }
   let changed = false;
-  while (at >= m.endsAt) {
+  while (at >= m.endsAt || allVotesSubmitted(s)) {
     changed = true;
-    const next = m.endsAt;
+    const next = Math.min(at, m.endsAt);
     if (m.phase === "vote") {
       m.presented++;
       m.startsAt = next;
@@ -157,7 +170,6 @@ export function memeAction(s, p, input, at) {
     if (input.action === "meme-submit") check(hasText(draft), "Add at least one caption before submitting.");
     m.drafts[p.id] = draft;
     if (input.action === "meme-submit") m.submitted.push(p.id);
-    tickMeme(s, at);
     return;
   }
   const favorite = input.action === "meme-favorite";

@@ -351,8 +351,10 @@ test("Meme Battle clients create, autosave private captions, restore on reload, 
       .flatMap(actions=>actions.children).find(button=>button.textContent==="Like");
     assert.ok(vote);assert.equal(vote.disabled,false);vote.events.get("click")();await settle();
     s=(await loadRoom(h.db,h.code,h.clock.at)).state;
-    h.clock.at=s.meme.endsAt;
-    await h.host.pulse();await h.guest.pulse();await settle();
+    assert.equal(s.meme.phase,i===0?"vote":"favorite");
+    if(i===0)assert.equal(s.meme.presented,1);
+    h.clock.at+=1000;
+    await h.host.pulse();await h.guest.pulse();
   }
   assert.match(h.host.node("mp-meme-phase").textContent,/Choose your favorite/);
   const favorite=h.host.node("mp-meme-gallery").children.flatMap(card=>card.children[2].children)[0];
@@ -366,6 +368,29 @@ test("Meme Battle clients create, autosave private captions, restore on reload, 
   assert.equal(h.host.node("mp-result").textContent,"Draw: Host, Guest");
   assert.match(h.host.node("mp-meme-awards").children[0].children[0].textContent,/Guest.*1 favorite/);
   await h.host.event("mp-reset","click");assert.equal(h.host.node("mp-meme-game").hidden,true);
+});
+
+test("Survival preloads all images for the next timeline and displays them from cache after the reveal",async()=>{
+  const h=await pair("survival",{"mp-game-type":"episodeTimeline"});
+  const s=await begin(h);
+  const next=s.sequence[1];
+  const path=frame=>"/api/multiplayer/frame/"+h.code+"/"+frame.token;
+  for(const client of [h.host,h.guest]){
+    for(const frame of next.timeline)assert.equal(client.imageRequests.get(path(frame)),1);
+    await client.event("mp-guess-form","submit");
+  }
+  const reveal=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  assert.equal(reveal.last.number,1);
+  assert.equal(reveal.index,1);
+  h.clock.at+=1000;
+  await Promise.all([h.host.pulse(),h.guest.pulse()]);
+  h.clock.at=reveal.nextAt;
+  await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);
+  for(const client of [h.host,h.guest]){
+    assert.equal(client.frame(),next.token);
+    assert.equal(client.node("mp-guess-submit").disabled,false);
+    for(const frame of next.timeline)assert.equal(client.imageRequests.get(path(frame)),1);
+  }
 });
 
 test("Survival lobby applies custom settings and both clients see the final reveal",async()=>{

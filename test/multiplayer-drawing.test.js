@@ -101,8 +101,10 @@ test("Telephone passes only the immediate description or drawing, including afte
   const [a,b,c] = g.people;
   const uploads = await Promise.all(g.people.map(p => submit(g, p, 0)));
   assert.ok(uploads.every(result => result.status === 200));
+  assert.equal(uploads.filter(result => result.drawing.task.step === 1).length, 1);
   const previous = await call(g, b, "state");
   assert.equal(previous.drawing.task.kind, "describe");
+  assert.equal(previous.drawing.task.deadline, g.at + 25000);
   const drawing = previous.drawing.task.source.value;
   assert.equal(previous.drawing.task.source.kind, "draw");
   assert.equal((await submit(g, b, 1)).status, 400);

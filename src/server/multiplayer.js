@@ -224,7 +224,8 @@ function tick(s,at){
     return changed;
   }
   if(s.mode==="survival"){
-    if(at<s.roundEndsAt)return changed;
+    const allSubmitted=at>=s.nextAt&&survivors(s).every(p=>p.survivalCorrect!==undefined);
+    if(at<s.roundEndsAt&&!allSubmitted)return changed;
     completeSurvivalRound(s,at);
     return true;
   }
@@ -276,13 +277,17 @@ function current(s,p,at){
   const index=sharedRound(s)?s.index:p.index;
   return roundAt(s,index,p);
 }
-function roundAt(s,index,p){
+function roundImage(s,index){
   const frame=s.sequence[index];
-  if(!frame)return null;
-  const round={...imageLink(s,frame.token),number:index+1};
-  if(!p)return round;
+  return frame?{...imageLink(s,frame.token),number:index+1}:null;
+}
+function roundAt(s,index,p){
+  const round=roundImage(s,index);
+  if(!round)return null;
+  const frame=s.sequence[index];
   if(frame.timeline)round.timeline=frame.timeline.map(item=>imageLink(s,item.token));
   if(frame.additional)round.images=[imageLink(s,frame.token),...frame.additional.map(item=>imageLink(s,item.token))];
+  if(!p)return round;
   if(frame.distractors)round.choices=choicesFor(frame,p);
   if(guessConfig(s)?.features.reveal)round.stage=p.reveal?.token===frame.token?p.reveal.stage:1;
   return round;
@@ -318,12 +323,13 @@ function snapshot(row,p,at,extra={}){
     ...(s.mode==="speed"?{speedHistory:(s.speedHistory||[]).map(entry=>{
       const index=entry.number-1;
       const timeline=s.sequence[index]?.timeline;
-      return {...entry,frame:roundAt(s,index),...(timeline?{timeline:timeline.map(item=>imageLink(s,item.token))}:{})};
+      return {...entry,frame:roundImage(s,index),...(timeline?{timeline:timeline.map(item=>imageLink(s,item.token))}:{})};
     })}:{} )},
     me:{id:p.id,...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
       ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
-    prefetch:running&&s.mode!=="memeBattle"&&!isDrawing(s)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT).map((_,i)=>roundAt(s,index+1+i)):[],
+    prefetch:running&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
+      .map((_,i)=>i===0?roundAt(s,index+1):roundImage(s,index+1+i)):[],
     ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
     ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
 }
@@ -467,6 +473,7 @@ async function perform(db,input,at,upload){
           requireThat(p.lives>0,"You have been eliminated.",409);
           requireThat(p.survivalCorrect===undefined,"You have already submitted a guess.",409);
           p.survivalCorrect=correct;
+          tick(s,at);
           changed=true;break;
         }
         extra.outcome={correct,skipped:skip};
@@ -488,7 +495,7 @@ async function perform(db,input,at,upload){
       }
       case "meme-draft":case "meme-submit":case "meme-reroll":case "meme-vote":case "meme-favorite":
         requireThat(s.mode==="memeBattle","This lobby is not playing Meme Battle.");
-        memeAction(s,p,input,at);changed=true;break;
+        memeAction(s,p,input,at);tick(s,at);changed=true;break;
       case "drawing-draft":case "drawing-submit":
         drawingWrite=drawingAction(s,p,input,upload,at);changed=true;break;
       case "leave":{

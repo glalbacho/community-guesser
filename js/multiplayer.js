@@ -137,7 +137,8 @@
     if(data.credentials){joinPassword.value="";lobbyPassword.value="";publicPanel.hidden=true;code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
     if(data.credentials||editing&&(data.room.phase!=="waiting"||data.room.host!==data.me.id)) {configuring=false;editing=false;}
     const current=data.round||data.pendingRound;
-    imageCache.prepare([...(current?.timeline||current?.images||(current?[current]:[])),...(data.prefetch||[])]);
+    const buffered=[current,...(data.prefetch||[])].filter(Boolean);
+    imageCache.prepare(buffered.flatMap(round=>round.timeline||round.images||[round]));
     render();
     if(data.outcome){
       const {correct,skipped}=data.outcome;

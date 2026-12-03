@@ -282,7 +282,7 @@
       }
       const left = task.deadline - now();
       const editable = isActive() && !task.submitted && left > 0 && !restoring && !sending && !submitPending;
-      $("clock").textContent = Math.max(0, Math.ceil(left / 1000)) + "s";
+      $("clock").textContent = task.submitted ? "" : Math.max(0, Math.ceil(left / 1000)) + "s";
       tools.disabled = description.disabled = episode.disabled = !editable;
       pipette.disabled=!editable||sourceImage.hidden;if(pipette.disabled&&picking)pickMode(false);
       editor?.setEnabled(editable && task.kind === "draw");

@@ -61,7 +61,7 @@ test("Eight players get distinct single frames and four-panel sets, with shared 
   }
 });
 
-test("Sequential voting reveals only the current meme, holds each window and rejects stale, self and duplicate ratings", async () => {
+test("Sequential voting reveals only the current meme, advances on the final vote and rejects stale, self and duplicate ratings", async () => {
   const g = await game({memeRounds: 1}, 3);
   const assignments = await Promise.all(g.people.map(p => action(g, p, "state")));
   await submitAll(g);
@@ -80,16 +80,28 @@ test("Sequential voting reveals only the current meme, holds each window and rej
     }
     assert.equal((await action(g, g.people[owner], "meme-vote", {meme: entry.id, value: 1})).status, 403);
     assert.equal((await action(g, g.host, "meme-vote", {meme: crypto.randomUUID(), value: 1})).status, 409);
-    for (const p of g.people.filter((_, i) => i !== owner)) {
-      const results = await Promise.all([1, -1].map(value => action(g, p, "meme-vote", {meme: entry.id, value})));
+    const voters = g.people.filter((_, i) => i !== owner);
+    const deadline = g.state.meme.endsAt;
+    for (const [j,p] of voters.entries()) {
+      g.t += 100;
+      const results = await Promise.all([0, 0].map(value => action(g, p, "meme-vote", {meme: entry.id, value})));
       assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+      const accepted = results.find(result => result.status === 200);
+      if (j === 0) assert.equal(accepted.meme.entries[0].id, entry.id);
+      else g.state = accepted;
     }
-    assert.equal((await action(g, g.host, "state", {}, g.state.meme.endsAt - 1)).meme.entries[0].id, entry.id);
-    await next(g);
+    assert.ok(g.state.meme.startsAt < deadline);
+    assert.equal(g.state.meme.startsAt, g.t);
     assert.equal((await action(g, g.host, "meme-vote", {meme: entry.id, value: 1})).status, 409);
   }
   assert.equal(g.state.meme.phase, "favorite");
   assert.equal(g.state.meme.entries.length, 3);
+  const favorites = await Promise.all(g.people.map(p => action(g, p, "state")));
+  const picks = await Promise.all(g.people.map((p,i) =>
+    action(g,p,"meme-favorite",{meme:favorites[i].meme.entries.find(entry=>!entry.mine).id})));
+  assert.ok(picks.every(result=>result.status===200));
+  assert.equal(picks.filter(result=>result.meme.phase==="review").length,1);
+  assert.equal((await action(g,g.host,"state")).meme.startsAt,g.t);
 });
 
 test("Independent favorite picks, disconnects, round winners, overall ties and restart", async () => {
