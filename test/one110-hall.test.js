@@ -6,9 +6,13 @@ import {onRequest as leaderboard} from "../functions/api/leaderboard.js";
 
 function createDb(){
   const sessions=new Map(),daily=new Map(),scores=[],finishers=[];
-  let nextId=0;
+  let nextId=0, inserted=0;
   const db={sessions,daily,scores,finishers,
-    async batch(q){return Promise.all(q.map(x=>x.run()));},
+    async batch(q){
+      const results=[];
+      for(const statement of q)results.push(await statement.run());
+      return results;
+    },
     prepare(sql){
       return {values:[],bind(...values){this.values=values;return this;},
         async first(){
@@ -19,7 +23,8 @@ function createDb(){
           throw Error("Unhandled first: "+sql);
         },
         async all(){
-          if(sql.startsWith("SELECT id,name,created_at FROM cg_one110_finishers")){
+          if(sql.startsWith("PRAGMA table_info"))return {results:[{name:"profile_id"}]};
+          if(sql.startsWith("SELECT id,name,created_at,profile_id FROM cg_one110_finishers")){
             const [before,,limit]=this.values;
             return {results:finishers.filter(x=>!before||x.id<before)
               .sort((a,b)=>b.id-a.id).slice(0,limit)};
@@ -46,7 +51,7 @@ function createDb(){
           }
           if(sql.startsWith("UPDATE cg_sessions SET submitted=")){
             const [id,version]=this.values,row=sessions.get(id);
-            if(!row||row.version!==version||row.submitted)return {meta:{changes:0}};
+            if(!row||row.version!==version||row.submitted||!inserted)return {meta:{changes:0}};
             row.submitted=1;
             return {meta:{changes:1}};
           }
@@ -64,10 +69,14 @@ function createDb(){
             return {meta:{changes:1}};
           }
           if(sql.startsWith("INSERT INTO cg_one110_finishers")){
-            const [session_id,name,created_at]=this.values;
+            const [session_id,name,created_at,profile_id,,version]=this.values;
+            const session=sessions.get(session_id);
+            inserted=0;
+            if(!session||session.version!==version||session.submitted)return {meta:{changes:0}};
             if(finishers.some(x=>x.session_id===session_id))throw Error("duplicate session");
-            finishers.push({id:++nextId,session_id,name,created_at});
-            return {meta:{changes:1}};
+            finishers.push({id:++nextId,session_id,name,created_at,profile_id});
+            inserted=1;
+            return {meta:{changes:inserted}};
           }
           if(sql.startsWith("DELETE FROM cg_sessions WHERE id IN"))
             return {meta:{changes:0}};

@@ -490,6 +490,18 @@
       <div id="highscores-groups" class="highscores-groups"></div>
       <button type="button" id="highscores-refresh" class="highscores-refresh">Refresh rankings</button>
     </section>
+    <section id="profile-view" class="highscores-view public-profile" aria-labelledby="public-profile-title" hidden>
+      <a class="highscores-back" href="#/highscores">← Hall of Fame</a>
+      <div class="public-profile-card">
+        <h2 id="public-profile-title" tabindex="-1">Player profile</h2>
+        <p id="public-profile-status" role="status"></p>
+        <p id="public-profile-one110" class="public-profile-one110" hidden>🏆 110 Club · Completed all 110 episodes</p>
+        <section id="public-profile-records" aria-labelledby="public-profile-records-title" hidden>
+          <h3 id="public-profile-records-title">Current Top 3 records</h3>
+          <ul id="public-profile-scores" class="leaderboard-list"></ul>
+        </section>
+      </div>
+    </section>
     <section id="meme-view" class="meme-view" aria-label="Make it a Meme studio" hidden>
       <div class="meme-top">
         <div>
@@ -549,14 +561,15 @@
       </div>
     </section>
     <form id="account-profile" hidden>
-      <label>Lobby nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
+      <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
       <button class="primary-action" type="submit">Save nickname</button>
+      <a class="account-profile-link" id="account-public-profile" hidden>View public profile</a>
     </form>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID and nickname in Cloudflare D1. Other players see your nickname in a lobby.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID and nickname in Cloudflare D1. Other players can see your nickname in lobbies, your public profile and scores you place on a leaderboard while signed in.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

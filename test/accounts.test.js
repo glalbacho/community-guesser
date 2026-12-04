@@ -6,6 +6,10 @@ import {onRequest as multiplayerApi} from "../functions/api/multiplayer.js";
 import {database} from "./helpers/d1-sqlite.js";
 import {loadRoom} from "../src/server/multiplayer.js";
 import {firebaseConfig} from "../js/firebase-project.js";
+import {onRequest as leaderboardApi} from "../functions/api/leaderboard.js";
+import {onRequest as finisherApi} from "../functions/api/one110.js";
+import {onRequest as publicProfileApi} from "../functions/api/public-profile.js";
+import {EPISODES, load, setup} from "../src/server/engine.js";
 
 const originalFetch = globalThis.fetch;
 const {privateKey, publicKey} = await generateKeyPair("RS256", {extractable: true});
@@ -63,15 +67,18 @@ test("Profiles require a signed, current token from the right project and a veri
   assert.deepEqual(await (await profile(db, signed)).json(), {profile: null});
 });
 
-test("Profile creation and rename are keyed by the verified UID and return only the nickname", async () => {
+test("Profile creation and rename preserve a stable public ID separate from the verified UID", async () => {
   const db = database();
   const first = await sign();
   const second = await sign({sub: "account-b"});
   assert.equal((await profile(db, first, "   ")).status, 400);
-  assert.deepEqual(await (await profile(db, first, "  Abed    Nadir  ")).json(), {profile: {nickname: "Abed Nadir"}});
+  const {profile: created}=await (await profile(db, first, "  Abed    Nadir  ")).json();
+  assert.equal(created.nickname,"Abed Nadir");
+  assert.match(created.profileId,/^[a-f0-9-]{36}$/);
+  assert.doesNotMatch(JSON.stringify(created),/account-a|private@example\.test/);
   assert.deepEqual(await (await profile(db, second)).json(), {profile: null});
-  assert.deepEqual(await (await profile(db, first, "Abed")).json(), {profile: {nickname: "Abed"}});
-  assert.deepEqual(await (await profile(db, first)).json(), {profile: {nickname: "Abed"}});
+  assert.deepEqual(await (await profile(db, first, "Abed")).json(), {profile: {nickname: "Abed",profileId:created.profileId}});
+  assert.deepEqual(await (await profile(db, first)).json(), {profile: {nickname: "Abed",profileId:created.profileId}});
 });
 
 test("Verified lobbies use the saved nickname and keep account IDs private while allowing guests", async () => {
@@ -100,4 +107,54 @@ test("Verified lobbies use the saved nickname and keep account IDs private while
   const poll = await multiplayer(db, {action: "state", code, token: joined.credentials.token});
   assert.equal(poll.status, 200);
   assert.doesNotMatch(await poll.text(), /account-b|private@example\.test/);
+});
+
+test("Existing databases keep guest records and publish verified Account scores and 110 Club completions", async () => {
+  const db=database();
+  await setup(db);
+  await db.prepare("CREATE TABLE cg_profiles (account_id TEXT PRIMARY KEY NOT NULL, nickname TEXT NOT NULL)").run();
+  await db.prepare("INSERT INTO cg_profiles (account_id,nickname) VALUES (?,?)")
+    .bind("account-a","A verified name longer than a guest nickname").run();
+  await db.prepare("CREATE TABLE cg_leaderboard (id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, name TEXT NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL)").run();
+  await db.prepare("INSERT INTO cg_leaderboard (mode,name,score,created_at) VALUES (?,?,?,?)")
+    .bind("classic:normal","Earlier Guest",5,Date.now()-1).run();
+  await db.prepare("CREATE TABLE cg_one110_finishers (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL)").run();
+
+  const token=await sign();
+  const {profile: migrated}=await (await profile(db,token)).json();
+  const publicId=migrated.profileId;
+  assert.match(publicId,/^[a-f0-9-]{36}$/);
+  const seedGame=async (mode,state)=>{
+    const id=crypto.randomUUID();
+    await db.prepare("INSERT INTO cg_sessions (id,mode,state,updated_at) VALUES (?,?,?,?)")
+      .bind(id,mode,JSON.stringify(state),Date.now()).run();
+    return id;
+  };
+  const session=await seedGame("classic:normal",{score:8,finished:true});
+  const submit=()=>call(leaderboardApi,db,"leaderboard",{
+    method:"POST",token,data:{session,mode:"classic:normal",name:"Spoofed Name",profileId:crypto.randomUUID()}
+  });
+  const results=await Promise.all([submit(),submit()]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[201,409]);
+  assert.equal((await load(db,session)).submitted,1);
+  const catalog=await (await call(leaderboardApi,db,"leaderboard?catalog=1")).json();
+  assert.deepEqual(catalog.boards[0].entries,[
+    {name:migrated.nickname,score:8,profileId:publicId},
+    {name:"Earlier Guest",score:5}
+  ]);
+  const winningSession=await seedGame("challenge:one110",{
+    config:{challenge:"one110"},finished:true,score:110,answered:110,
+    seen:EPISODES,history:EPISODES.map(()=>({correct:true}))
+  });
+  const finisher=await call(finisherApi,db,"one110",{method:"POST",token,data:{session:winningSession}});
+  assert.equal(finisher.status,201);
+  const hall=await (await call(finisherApi,db,"one110")).json();
+  assert.equal(hall.entries[0].profileId,publicId);
+  assert.equal(hall.entries[0].name,migrated.nickname);
+  assert.equal((await load(db,winningSession)).submitted,1);
+
+  const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
+  assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],one110:true});
+  assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
+  assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
 });

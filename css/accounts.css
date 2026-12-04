@@ -17,3 +17,14 @@
 #account-message.account-error{color:#ffb6b6}
 .account-privacy{margin:16px 0 0;color:#c2ccdd;font-size:13px}
 .account-privacy summary{font-size:13px}
+.account-profile-link{display:inline-block;margin:12px 0 0 10px;color:#a8c9ff;font-size:14px}
+.public-profile .highscores-back{display:inline-block;text-decoration:none}
+.public-profile-card{max-width:680px;margin:20px auto 0;padding:clamp(18px,4vw,36px);border:1px solid #536076;border-radius:16px;background:#252a34}
+.public-profile-card h2{margin:0 0 12px;overflow-wrap:anywhere}
+.public-profile-card h3{margin:22px 0 8px;font-size:17px}
+.public-profile-card p{color:#c8d3e4;font-size:14px;line-height:1.55}
+.public-profile-card p:empty{display:none}
+.public-profile-card .public-profile-one110{padding:10px 12px;border:1px solid #9a8151;border-radius:9px;background:#3d3428;color:#ffe1a0}
+.ranking-profile-link{color:#c8deff;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.ranking-profile-link:hover,.account-profile-link:hover{color:#fff}
+@media(max-width:1160px){.public-profile .highscores-back{margin-inline-start:52px}}

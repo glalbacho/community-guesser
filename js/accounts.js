@@ -13,6 +13,7 @@ const profileForm = $("account-profile");
 const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
+const publicProfileLink = $("account-public-profile");
 const verifyPanel = $("account-verify");
 const signOutButton = $("account-sign-out");
 const message = $("account-message");
@@ -99,6 +100,9 @@ function setProfile(nextProfile) {
   profile = nextProfile;
   const nickname = profile?.nickname || "";
   nicknameInput.value = nickname;
+  publicProfileLink.hidden = !profile?.profileId;
+  if (profile?.profileId) publicProfileLink.href = "#/profile/" + profile.profileId;
+  else publicProfileLink.removeAttribute("href");
   render();
   if (nickname !== previousNickname)
     document.dispatchEvent(new CustomEvent("community:account-profile", {detail: {nickname}}));
@@ -148,6 +152,7 @@ async function loadProfile(user) {
 }
 
 for (const button of openButtons) button.addEventListener("click", openAccount);
+publicProfileLink.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => { passwordInput.value = ""; });
 $("account-change-mode").addEventListener("click", () => setMode(mode === "sign-in" ? "register" : "sign-in"));
 $("account-reset").addEventListener("click", () => setMode("reset"));
@@ -231,6 +236,13 @@ window.COMMUNITY_ACCOUNT = {
   async lobbyToken() {
     const user = auth.currentUser;
     return user?.emailVerified && profile ? user.getIdToken() : null;
+  },
+  async rankingToken() {
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    if (!user) return null;
+    if (!user.emailVerified) throw new Error("Confirm your email in Account, then retry saving your score.");
+    return user.getIdToken();
   }
 };
 

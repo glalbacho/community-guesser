@@ -6,8 +6,12 @@ import {COMMUNITY_FRAME_NUMBERS} from "../src/server/frames.js";
 
 function createDb() {
   const sessions=new Map(), daily=new Map(), scores=[];
-  let nextRank=0;
-  const db={sessions,daily,scores,async batch(q){return Promise.all(q.map(x=>x.run()));},
+  let nextRank=0, inserted=0;
+  const db={sessions,daily,scores,async batch(q){
+    const results=[];
+    for(const statement of q)results.push(await statement.run());
+    return results;
+  },
     prepare(sql){
       const query={values:[],bind(...args){this.values=args;return this;},
         async first(){
@@ -16,6 +20,7 @@ function createDb() {
           throw new Error("Unhandled first: "+sql);
         },
         async all(){
+          if(sql.startsWith("PRAGMA table_info"))return {results:[{name:"profile_id"}]};
           if(sql.includes("FROM cg_leaderboard")){
             const rows=scores.filter(x=>sql.includes("WHERE mode=?")?x.mode===this.values[0]:true)
               .sort((a,b)=>a.mode.localeCompare(b.mode)||b.score-a.score||a.created_at-b.created_at||a.id-b.id);
@@ -37,7 +42,7 @@ function createDb() {
           }
           if(sql.startsWith("UPDATE cg_sessions SET submitted=")){
             const [id,version]=this.values,row=sessions.get(id);
-            if(!row||row.version!==version||row.submitted)return {meta:{changes:0}};
+            if(!row||row.version!==version||row.submitted||!inserted)return {meta:{changes:0}};
             row.submitted=1;return {meta:{changes:1}};
           }
           if(sql.startsWith("INSERT OR IGNORE INTO cg_daily")){
@@ -45,9 +50,14 @@ function createDb() {
             return {meta:{changes:1}};
           }
           if(sql.startsWith("INSERT INTO cg_leaderboard")){
-            const [mode,name,score,created_at]=this.values;
-            const id=++nextRank;scores.push({id,mode,name,score,created_at});
-            return {meta:{changes:1,last_row_id:id}};
+            const [mode,name,score,created_at,profile_id,sessionId,version]=this.values;
+            const session=sessions.get(sessionId);
+            inserted=0;
+            if(!session||session.version!==version||session.submitted||
+              scores.filter(row=>row.mode===mode&&row.score>=score).length>=3)return {meta:{changes:0}};
+            const id=++nextRank;scores.push({id,mode,name,score,created_at,profile_id});
+            inserted=1;
+            return {meta:{changes:inserted,last_row_id:id}};
           }
           if(sql.startsWith("DELETE FROM cg_leaderboard")){
             const mode=this.values[0];

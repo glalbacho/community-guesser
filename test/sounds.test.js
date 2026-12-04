@@ -96,12 +96,12 @@ function boardHarness(entries,{submitted=false,ok=true,delayed=false}={}) {
   const sandbox={challenge:"classic",boardRequest:0,boardMode:"",boardScore:0,
     sessionId:"finished-session",boardAlreadySubmitted:false,board:{},boardStatus:{},boardReopen:{},
     clearBoard(){++sandbox.boardRequest;},boardKey:()=>"classic:normal",
-    displayBoard(){},offerBoardModal(){},
+    displayBoard(){},claimRanking(){},
     sounds:{finish:(qualifies,session)=>results.push({qualifies,session})},
     fetch:()=>delayed?new Promise(resolve=>{release=()=>resolve({ok,json:async()=>({entries,submitted})});})
       :Promise.resolve({ok,json:async()=>({entries,submitted})})};
   const start=gameSource.indexOf("  async function checkBoard(finalScore)");
-  const end=gameSource.indexOf("  boardForm.addEventListener",start);
+  const end=gameSource.indexOf("  async function saveRanking",start);
   assert.ok(start>=0&&end>start);
   vm.runInNewContext(gameSource.slice(start,end),sandbox);
   return {sandbox,results,release:()=>release(),check:score=>sandbox.checkBoard(score)};

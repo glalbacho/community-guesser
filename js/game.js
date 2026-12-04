@@ -48,6 +48,9 @@
   const highscoresStatus = $("highscores-status"), highscoresOpen = $("show-all-highscores");
   const highscoresBack = $("highscores-back"), highscoresRefresh = $("highscores-refresh");
   const featuredOne110Status = $("highscores-one110-status"), featuredOne110Finishers = $("highscores-one110-finishers");
+  const profileView=$("profile-view"), profileTitle=$("public-profile-title"), profileStatus=$("public-profile-status");
+  const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
+  let profileFetchVersion=0;
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
   const multiplayerView=$("multiplayer-view"),multiplayerOpen=$("open-multiplayer");
@@ -97,7 +100,7 @@
   const answerRevealDetail = $("answer-reveal-detail"), answerRevealItems = $("answer-reveal-items");
   const board = $("leaderboard"), boardStatus = $("leaderboard-status"), boardForm = $("leaderboard-form");
   const boardName = $("leaderboard-name"), boardSubmit = $("leaderboard-submit"), boardList = $("leaderboard-list");
-  let boardRequest = 0, boardMode = "", boardScore = 0;
+  let boardRequest = 0, boardMode = "", boardScore = 0, boardSaving = false;
   const boardModal=$("leaderboard-modal"),boardModalBackdrop=$("leaderboard-modal-backdrop");
   const boardModalClose=$("leaderboard-modal-close"),boardModalLater=$("leaderboard-modal-later");
   const boardModalScore=$("leaderboard-modal-score"),boardModalError=$("leaderboard-modal-error");
@@ -408,8 +411,8 @@
     boardModal.hidden=false;
     boardName.focus();
   }
-  boardReopen.addEventListener("click",openBoardModal);
-  one110Claim.addEventListener("click",openBoardModal);
+  boardReopen.addEventListener("click",()=>claimRanking(true));
+  one110Claim.addEventListener("click",()=>claimRanking(true));
   boardModalClose.addEventListener("click",closeBoardModal);
   boardModalLater.addEventListener("click",closeBoardModal);
   boardModalBackdrop.addEventListener("click",closeBoardModal);
@@ -442,9 +445,19 @@
     boardList.replaceChildren();
     boardStatus.textContent = "";
     boardName.value = "";
-    boardSubmit.disabled = false;
+    boardSubmit.disabled = boardReopen.disabled = one110Claim.disabled = false;
+    boardSaving = false;
     boardMode = "";
     boardScore = 0;
+  }
+  function rankingName(entry) {
+    const name=document.createElement(entry.profileId?"a":"span");
+    name.textContent=entry.name;
+    if(entry.profileId){
+      name.href="#/profile/"+encodeURIComponent(entry.profileId);
+      name.classList.add("ranking-profile-link");
+    }
+    return name;
   }
   function displayBoard(entries) {
     boardList.replaceChildren();
@@ -454,9 +467,7 @@
       identity.className = "leaderboard-rank";
       const rank = document.createElement("strong");
       rank.textContent = "#" + (index + 1);
-      const name = document.createElement("span");
-      name.textContent = entry.name;
-      identity.appendChild(rank); identity.appendChild(name);
+      identity.append(rank,rankingName(entry));
       const points = document.createElement("span");
       points.className = "leaderboard-points";
       points.textContent = scoreDescription(entry.score);
@@ -471,27 +482,31 @@
     const requestVersion = boardRequest;
     boardMode = boardKey();
     boardScore = finalScore;
+    const context={requestVersion,mode:boardMode,session:sessionId,score:finalScore};
     board.hidden = false;
     boardStatus.textContent = "Checking the website Top 3…";
     try {
-      const response = await fetch("/api/leaderboard?mode=" + encodeURIComponent(boardMode) + "&session=" + encodeURIComponent(sessionId||""),{cache:"no-store"});
+      const response = await fetch("/api/leaderboard?mode=" + encodeURIComponent(context.mode) + "&session=" + encodeURIComponent(context.session||""),{cache:"no-store"});
       if (!response.ok) throw new Error("Unavailable");
       const result = await response.json();
-      if (requestVersion !== boardRequest) return;
       if (!Array.isArray(result.entries)) throw new Error("Invalid response");
       const entries=result.entries;
+      const qualifies=finalScore>=1&&(entries.length<3||finalScore>entries[2].score);
+      if(requestVersion!==boardRequest){
+        if(qualifies&&!result.submitted)claimRanking(false,undefined,context);
+        return;
+      }
       displayBoard(entries);
       if(boardAlreadySubmitted || result.submitted){
         boardAlreadySubmitted=true;
         boardStatus.textContent="Your result has already been submitted.";
         return;
       }
-      const qualifies=finalScore>=1&&(entries.length<3||finalScore>entries[2].score);
       sounds?.finish(qualifies, sessionId);
       if(qualifies){
         boardStatus.textContent="You made the website Top 3!";
         boardReopen.hidden=false;
-        offerBoardModal();
+        claimRanking();
       }else{
         boardStatus.textContent=finalScore<1
           ?"Score at least 1 point to enter the website Top 3."
@@ -502,47 +517,71 @@
       boardStatus.textContent = "Website Top 3 unavailable until the leaderboard database is connected. Your local high score remains saved.";
     }
   }
-  boardForm.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (boardForm.hidden || !boardMode) return;
-    const name = boardName.value.trim();
-    if (!/^[\p{L}\p{N} _.-]{1,20}$/u.test(name)) {
-      boardModalError.textContent = "Use 1–20 letters, numbers, spaces, dots, underscores or hyphens.";
-      return;
+  async function saveRanking({requestVersion,mode,session,name,token}) {
+    const isOne110=mode==="challenge:one110";
+    const headers={"Content-Type":"application/json"};
+    if(token)headers.Authorization="Bearer "+token;
+    const response=await fetch(isOne110?"/api/one110":"/api/leaderboard",{
+      method:"POST",headers,body:JSON.stringify({mode,name,session})
+    });
+    const result=await response.json();
+    if(requestVersion!==boardRequest)return;
+    if(!result.submitted&&(!response.ok||!result.accepted))
+      throw new Error(result.error||"Could not submit your score. Please retry.");
+    boardAlreadySubmitted=true;
+    boardReopen.hidden=true;
+    one110Claim.hidden=true;
+    closeBoardModal();
+    boardForm.hidden=true;
+    if(isOne110){
+      one110HallStatus.textContent="You're now in the 110 Club. Congratulations!";
+      loadOne110Hall({reset:true});
+    }else{
+      boardStatus.textContent="You're in the website Top 3!";
+      if(Array.isArray(result.entries))displayBoard(result.entries);
     }
-    const requestVersion = boardRequest;
-    boardSubmit.disabled = true;
-    boardModalError.textContent = "Saving your result…";
+  }
+  async function claimRanking(manual=false, name, context={requestVersion:boardRequest,mode:boardMode,session:sessionId,score:boardScore}) {
+    const isCurrent=()=>context.requestVersion===boardRequest;
+    if(!context.mode||!context.session||context.score<1)return;
+    const status=context.mode==="challenge:one110"?one110HallStatus:boardStatus;
+    if(isCurrent()){
+      if(boardSaving||boardAlreadySubmitted)return;
+      boardSaving=true;
+      boardSubmit.disabled=boardReopen.disabled=one110Claim.disabled=true;
+    }
     try {
-      const isOne110=boardMode==="challenge:one110";
-      const response = await fetch(isOne110?"/api/one110":"/api/leaderboard", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({mode:boardMode,name,session:sessionId})
-      });
-      const result = await response.json();
-      if (requestVersion !== boardRequest) return;
-      if (!response.ok || !result.accepted || (!isOne110&&!Array.isArray(result.entries))) {
-        boardModalError.textContent = result.error || "This score is no longer in the Top 3.";
-        boardSubmit.disabled = false;
+      if(!window.COMMUNITY_ACCOUNT&&document.readyState!=="complete")
+        await new Promise(resolve=>window.addEventListener("load",resolve,{once:true}));
+      const token=await window.COMMUNITY_ACCOUNT?.rankingToken?.();
+      if(!token&&name===undefined){
+        if(!isCurrent())return;
+        if(manual)openBoardModal();
+        else offerBoardModal();
         return;
       }
-      boardAlreadySubmitted=true;
-      boardReopen.hidden=true;
-      one110Claim.hidden=true;
-      closeBoardModal();
-      boardForm.hidden = true;
-      if(isOne110){
-        one110HallStatus.textContent="You're now in the 110 Club. Congratulations!";
-        loadOne110Hall({reset:true});
-      }else{
-        boardStatus.textContent="You're in the website Top 3!";
-        displayBoard(result.entries);
+      if(isCurrent())
+        (name===undefined?status:boardModalError).textContent="Saving your result…";
+      await saveRanking({...context,name,token});
+    }catch(error){
+      if(isCurrent())
+        (name===undefined?status:boardModalError).textContent=error.message||"Could not submit your score. Please retry.";
+    }finally{
+      if(isCurrent()){
+        boardSaving=false;
+        boardSubmit.disabled=boardReopen.disabled=one110Claim.disabled=false;
       }
-    } catch (_) {
-      if (requestVersion !== boardRequest) return;
-      boardSubmit.disabled = false;
-      boardModalError.textContent = "Could not submit your score. Please retry.";
     }
+  }
+  boardForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (boardForm.hidden || !boardMode) return;
+    const name=boardName.value.trim();
+    if(!/^[\p{L}\p{N} _.-]{1,20}$/u.test(name)){
+      boardModalError.textContent="Use 1–20 letters, numbers, spaces, dots, underscores or hyphens.";
+      return;
+    }
+    claimRanking(true,name);
   });
 
   function modeHighKey() {
@@ -1125,9 +1164,8 @@
   function appendOne110Finishers(list,entries){
     for(const entry of entries){
       const item=document.createElement("li");
-      const name=document.createElement("span");
-      name.className="one110-hall-member";
-      name.textContent=entry.name;
+      const name=rankingName(entry);
+      name.classList.add("one110-hall-member");
       const date=document.createElement("span");
       date.className="one110-hall-date";
       const completed=new Date(entry.created_at);
@@ -1145,6 +1183,7 @@
   // so every verified finisher can join without growing one huge response.
   async function loadOne110Hall({reset=false,offer=false}={}){
     if(challenge!=="one110")return;
+    const claim=offer?{requestVersion:boardRequest,mode:"challenge:one110",session:sessionId,score}:null;
     const version=++one110FetchVersion;
     if(reset){
       one110Cursor=null;
@@ -1161,7 +1200,10 @@
       const response=await fetch("/api/one110?"+params.toString(),{cache:"no-store"});
       if(!response.ok)throw new Error("The 110 Club is temporarily unavailable.");
       const data=await response.json();
-      if(version!==one110FetchVersion||challenge!=="one110")return;
+      if(version!==one110FetchVersion||challenge!=="one110"){
+        if(claim&&data.eligible&&!data.submitted)claimRanking(false,undefined,claim);
+        return;
+      }
       if(!Array.isArray(data.entries))throw new Error("Invalid completion list.");
       appendOne110Finishers(one110HallList,data.entries);
       one110Cursor=data.nextCursor||null;
@@ -1179,7 +1221,7 @@
         boardMode="challenge:one110";
         boardScore=110;
         one110Claim.hidden=false;
-        if(offer)offerBoardModal();
+        if(offer)claimRanking();
       }
     }catch(error){
       if(version!==one110FetchVersion||challenge!=="one110")return;
@@ -1194,11 +1236,13 @@
     ["Game Variants",["challenge:progressive","challenge:four","challenge:endTags"]],
     ["Timeline & Matching Games",["challenge:timeline","challenge:episodeTimeline","challenge:episodeGroups","challenge:endTagPairs"]]
   ];
+  function rankedModeName(key){
+    const [type,mode=""]=key.split(":");
+    return type==="classic"&&mode?mode[0].toUpperCase()+mode.slice(1)+" Mode":challengeNames[mode];
+  }
   function createHighscoreCard(key,entries){
-    const [type,mode]=key.split(":");
-    const isClassic=type==="classic";
     const title=document.createElement("h4");
-    title.textContent=isClassic?mode[0].toUpperCase()+mode.slice(1)+" Mode":challengeNames[mode];
+    title.textContent=rankedModeName(key);
     const card=document.createElement("article");
     card.className="highscores-card";
     const caption=document.createElement("p");
@@ -1211,7 +1255,7 @@
       empty.textContent="No records yet";
       const link=document.createElement("a");
       link.className="highscores-play";
-      link.href=isClassic?"#/classic/"+mode:"#/"+mode;
+      link.href="#/"+key.replace("classic:","classic/").replace("challenge:","");
       link.textContent="Play "+title.textContent;
       card.append(empty,link);
       return card;
@@ -1221,7 +1265,7 @@
       const li=document.createElement("li");
       const name=document.createElement("span");
       name.className="hs-name";
-      name.textContent="#"+(i+1)+"  "+entry.name;
+      name.append("#"+(i+1)+"  ",rankingName(entry));
       const points=document.createElement("span");
       points.className="hs-points";
       points.textContent=entry.score+" pts";
@@ -1284,6 +1328,37 @@
       highscoresStatus.textContent="Website rankings are temporarily unavailable.";
     }
   }
+  async function loadPublicProfile(id){
+    const version=++profileFetchVersion;
+    profileTitle.textContent="Player profile";
+    profileStatus.textContent="Loading profile…";
+    profileOne110.hidden=true;
+    profileRecords.hidden=true;
+    profileScores.replaceChildren();
+    try{
+      const response=await fetch("/api/public-profile?id="+encodeURIComponent(id),{cache:"no-store"});
+      const data=await response.json();
+      if(version!==profileFetchVersion||activeView!=="profile")return;
+      if(!response.ok)throw new Error(data.error||"Profile unavailable.");
+      profileTitle.textContent=data.nickname;
+      profileOne110.hidden=!data.one110;
+      for(const row of data.scores){
+        const label=rankedModeName(row.mode);
+        if(!label)continue;
+        const item=document.createElement("li"),name=document.createElement("span"),score=document.createElement("strong");
+        name.textContent=label;
+        score.textContent=row.score+" pts";
+        score.className="leaderboard-points";
+        item.append(name,score);
+        profileScores.appendChild(item);
+      }
+      profileRecords.hidden=!profileScores.children.length;
+      profileStatus.textContent=profileRecords.hidden&&!data.one110?"No leaderboard records yet.":"";
+    }catch(error){
+      if(version===profileFetchVersion&&activeView==="profile")
+        profileStatus.textContent=error.message||"Profile unavailable.";
+    }
+  }
   // Hash routes survive reloads and work on static Cloudflare/GitHub hosting.
   // Examples: #/daily, #/episodeTimeline, #/classic/hard, #/options.
   function gameRoute() {
@@ -1309,11 +1384,12 @@
       window.location.hash="";
     }
   }
-  function navigateTo(view) {
+  function navigateTo(view, profileId="") {
     if(view==="game"&&!hasBooted)resetGame();
     activeView=view;
     gameView.hidden=view!=="game";
     highscoresView.hidden=view!=="highscores";
+    profileView.hidden=view!=="profile";
     optionsView.hidden=view!=="options";
     memeView.hidden=view!=="meme";
     if(multiplayerView)multiplayerView.hidden=view!=="multiplayer";
@@ -1321,15 +1397,22 @@
     if(view!=="highscores")highscoresFetchVersion++;
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
-    setRoute(view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:""):"/"+view);
+    const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
+      :view==="profile"?"/profile/"+profileId:"/"+view;
+    setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
+    if(view==="profile")loadPublicProfile(profileId);
     if(view==="meme")window.dispatchEvent(new Event("community:meme-open"));
   }
   function restoreRoute() {
     const raw=typeof window.location?.hash==="string"?window.location.hash.slice(1):"";
     const parts=raw.replace(/^\//,"").split("/");
     const name=parts[0];
+    if(name==="profile"){
+      navigateTo("profile",parts[1]||"");
+      return;
+    }
     if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"){
       if(name==="meme"&&!hasBooted)resetGame();
       navigateTo(name);
@@ -1354,6 +1437,7 @@
     highscoresOpenState=false;
     highscoresFetchVersion++;
     gameView.hidden=false;highscoresView.hidden=true;optionsView.hidden=true;memeView.hidden=true;
+    profileView.hidden=true;
     if(multiplayerView)multiplayerView.hidden=true;
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:false,code:""}}));
   }

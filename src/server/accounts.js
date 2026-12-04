@@ -1,6 +1,7 @@
 import {createRemoteJWKSet, errors, jwtVerify} from "jose";
 import {firebaseConfig} from "../../js/firebase-project.js";
 import {MAX_NICKNAME_LENGTH, normalizeNickname} from "./nicknames.js";
+import {addTextColumn, oncePerDatabase} from "./schema.js";
 
 const issuer = "https://securetoken.google.com/" + firebaseConfig.projectId;
 const keys = createRemoteJWKSet(new URL(
@@ -44,17 +45,29 @@ export async function verifiedAccountId(request) {
   return claims.sub;
 }
 
-async function setupProfiles(db) {
+export const setupProfiles = oncePerDatabase(async db => {
   await db.prepare(`CREATE TABLE IF NOT EXISTS cg_profiles (
     account_id TEXT PRIMARY KEY NOT NULL,
-    nickname TEXT NOT NULL
+    nickname TEXT NOT NULL,
+    public_id TEXT
   )`).run();
-}
+  await addTextColumn(db, "cg_profiles", "public_id");
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cg_profiles_public ON cg_profiles(public_id)").run();
+});
+
+export const isPublicProfileId = value => typeof value === "string" &&
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 
 export async function readProfile(db, accountId) {
   await setupProfiles(db);
-  const profile = await db.prepare("SELECT nickname FROM cg_profiles WHERE account_id=?").bind(accountId).first();
-  return profile ? {nickname: profile.nickname} : null;
+  const query = "SELECT nickname,public_id FROM cg_profiles WHERE account_id=?";
+  let profile = await db.prepare(query).bind(accountId).first();
+  if (profile && !profile.public_id) {
+    await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=? AND public_id IS NULL")
+      .bind(crypto.randomUUID(), accountId).run();
+    profile = await db.prepare(query).bind(accountId).first();
+  }
+  return profile ? {nickname: profile.nickname, profileId: profile.public_id} : null;
 }
 
 export async function saveProfile(db, accountId, value) {
@@ -63,10 +76,12 @@ export async function saveProfile(db, accountId, value) {
     throw new AccountError(`Use a nickname of 1–${MAX_NICKNAME_LENGTH} characters with letters, numbers, spaces or _ . ' -.`, 400);
   }
   await setupProfiles(db);
-  await db.prepare(`INSERT INTO cg_profiles (account_id,nickname) VALUES (?,?)
-    ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname WHERE nickname<>excluded.nickname`)
-    .bind(accountId, nickname).run();
-  return {nickname};
+  await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id) VALUES (?,?,?)
+    ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,
+      public_id=COALESCE(cg_profiles.public_id,excluded.public_id)
+    WHERE cg_profiles.nickname<>excluded.nickname OR cg_profiles.public_id IS NULL`)
+    .bind(accountId, nickname, crypto.randomUUID()).run();
+  return readProfile(db, accountId);
 }
 
 export async function lobbyAccount(db, request) {
