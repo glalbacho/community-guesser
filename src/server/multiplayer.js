@@ -1,6 +1,6 @@
 import {EPISODES, secureRandomInt, json, configFrom, eligible, chooseFrames, shuffled,
   makeOrderingRound, correctOrdering, timelineSolution} from "./engine.js";
-import {randomNickname, MAX_NICKNAME_LENGTH} from "./nicknames.js";
+import {randomNickname, MAX_NICKNAME_LENGTH, normalizeNickname} from "./nicknames.js";
 import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
 
 import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
@@ -72,8 +72,8 @@ function ensureBuffer(s){
 }
 function nickname(value, existing=[]){
   if(value===undefined || (typeof value==="string" && !value.trim()))return randomNickname(existing);
-  const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
-  requireThat(name.length <= MAX_NICKNAME_LENGTH && /^[\p{L}\p{N} _.'-]+$/u.test(name),`Choose a nickname of 1–${MAX_NICKNAME_LENGTH} letters or numbers.`);
+  const name=normalizeNickname(value);
+  requireThat(name,`Choose a nickname of 1–${MAX_NICKNAME_LENGTH} letters or numbers.`);
   return name;
 }
 const publicWaiting = "json_extract(state,'$.visibility')='public' AND json_extract(state,'$.phase')='waiting'";
@@ -332,7 +332,7 @@ function snapshot(row,p,at,extra={}){
     winners:s.winners||[],last:sharedRound(s)?s.last||null:null,
     ...(s.mode==="speed"?{speedHistory:publicRoundHistory(s,s.speedHistory)}:{}),
     ...(s.mode==="survival"?{survivalHistory:publicRoundHistory(s,s.survivalHistory)}:{})},
-    me:{id:p.id,...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
+    me:{id:p.id,...(p.accountId?{account:true}:{}),...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
       ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
     prefetch:running&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
@@ -340,8 +340,8 @@ function snapshot(row,p,at,extra={}){
     ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
     ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
 }
-async function create(db,input,at){
-  const name=nickname(input.name);
+async function create(db,input,at,account){
+  const name=account?.nickname??nickname(input.name);
   requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
   const settings=settingsFrom(input.settings,input.mode);
   const visibility=lobbyVisibility(input.visibility??"private");
@@ -350,6 +350,7 @@ async function create(db,input,at){
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
     const owner=player(name,at);
+    if(account)owner.accountId=account.id;
     const state={code,mode:input.mode,settings,visibility,passwordHash,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
     const result=await db.prepare("INSERT OR IGNORE INTO cg_mp_rooms (code,state,updated_at) VALUES (?,?,?)")
       .bind(code,JSON.stringify(state),at).run();
@@ -380,10 +381,10 @@ function drawingAction(s, p, input, upload, at) {
   tick(s,at);
   return upload&&{...upload,id:value,author:p.id,step:task.step};
 }
-async function perform(db,input,at,upload){
+async function perform(db,input,at,upload,account){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
   requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","guess","skip","reveal","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
-  if(input.action==="create")return create(db,input,at);
+  if(input.action==="create")return create(db,input,at,account);
   if(input.action==="list")return listLobbies(db,at);
   let verifiedPassword;
   let updatedPassword;
@@ -395,6 +396,7 @@ async function perform(db,input,at,upload){
     const s=row.state;
     requireThat(s.phase!=="closed","This lobby is closed.",410);
     let p=s.players.find(p=>!p.left&&validToken(input.token)&&p.token===input.token);
+    if(input.action==="join"&&account&&p?.accountId!==account.id)p=undefined;
     const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
     let changed=false,extra={},drawingWrite;
     if(input.action==="join"&&!p){
@@ -406,9 +408,12 @@ async function perform(db,input,at,upload){
       // Long-disconnected seats do not permanently fill a waiting lobby.
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
       requireThat(s.players.length<8,"This lobby is full.",409);
-      const name=nickname(input.name,s.players.map(p=>p.name));
+      requireThat(!account||!s.players.some(p=>p.accountId===account.id),"Your account is already in this lobby.",409);
+      const name=account?.nickname??nickname(input.name,s.players.map(p=>p.name));
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
-      p=player(name,at);s.players.push(p);changed=true;
+      p=player(name,at);
+      if(account)p.accountId=account.id;
+      s.players.push(p);changed=true;
     }
     requireThat(p,"Your lobby session is unavailable. Join again.",403);
     if(input.action==="join")extra.credentials={token:p.token};
@@ -537,11 +542,11 @@ async function perform(db,input,at,upload){
   }
   throw new GameError("The lobby is busy. Please try again.",409);
 }
-export async function multiplayerAction(db,input,at=Date.now(),upload=null){
+export async function multiplayerAction(db,input,at=Date.now(),upload=null,account=null){
   try{
     await setupMultiplayer(db);
     if(upload)requireThat(validDrawing(upload.bytes,upload.mime),"Invalid drawing image.");
-    return json(await perform(db,input,at,upload));
+    return json(await perform(db,input,at,upload,account));
   }catch(error){
     if(error instanceof GameError||error instanceof MemeError)return json({error:error.message},error.status);
     throw error;

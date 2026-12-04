@@ -1,0 +1,19 @@
+.mp-account{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:0 0 13px;border-bottom:1px solid #444d5e;color:#c8d3e4;font-size:14px}
+#mp-account-status{min-width:0;overflow-wrap:anywhere}
+.account-dialog{width:min(calc(100% - 24px),460px);max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #64748e;border-radius:16px;background:#232a38;color:#eef3fc;padding:22px;box-shadow:0 24px 80px #0009}
+.account-dialog::backdrop{background:#10141bc9;backdrop-filter:blur(4px)}
+.account-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding:0}
+.account-dialog h2{margin:0;font-size:24px}
+.account-dialog label{display:grid;gap:7px;margin:12px 0;color:#e3eaf7;font-size:14px;font-weight:600}
+.account-dialog input{width:100%;border:1px solid #697b98;border-radius:8px;background:#171d29;color:#f6f7fb;padding:11px 12px;font-size:16px}
+.account-dialog input:focus{outline:2px solid #8cb9ff;outline-offset:1px}
+.account-dialog .primary-action{min-height:44px}
+.account-dialog button:disabled{opacity:.6;cursor:default}
+.account-actions,.account-links{display:flex;gap:10px;flex-wrap:wrap}
+.account-links{margin-top:8px}
+.account-links button{border:0;background:transparent;color:#a8c9ff;padding:8px 0;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.account-dialog p{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+#account-message:empty{display:none}
+#account-message.account-error{color:#ffb6b6}
+.account-privacy{margin:16px 0 0;color:#c2ccdd;font-size:13px}
+.account-privacy summary{font-size:13px}

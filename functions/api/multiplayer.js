@@ -3,6 +3,7 @@ import {bearerToken, multiplayerAction} from "../../src/server/multiplayer.js";
 import {MAX_DRAWING_BYTES} from "../../src/server/drawing-storage.js";
 import {boundedBody} from "../../src/server/request-body.js";
 import {rateLimit, rateLimitSession} from "../../src/server/rate-limit.js";
+import {AccountError, lobbyAccount} from "../../src/server/accounts.js";
 
 export async function onRequest({request, env}) {
   if (!env.DB) return json({error: "The multiplayer database is not connected."}, 503);
@@ -41,8 +42,10 @@ export async function onRequest({request, env}) {
     if (playerLimit) return playerLimit;
     const bytes = binary ? await boundedBody(request, MAX_DRAWING_BYTES) : null;
     if (binary && !bytes) return json({error: "Drawing too large."}, 413);
-    return await multiplayerAction(db, input, Date.now(), binary ? {bytes, mime} : null);
+    const account = joining && request.headers.has("Authorization") ? await lobbyAccount(db, request) : null;
+    return await multiplayerAction(db, input, Date.now(), binary ? {bytes, mime} : null, account);
   } catch (error) {
+    if (error instanceof AccountError) return json({error: error.message}, error.status);
     if (error instanceof SyntaxError) return json({error: "Invalid JSON."}, 400);
     console.error("Multiplayer API failed", error);
     return json({error: "Multiplayer is temporarily unavailable. Please reconnect."}, 503);

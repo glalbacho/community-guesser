@@ -1,0 +1,241 @@
+import {initializeApp} from "@firebase/app";
+import {
+  createUserWithEmailAndPassword, getAuth, onAuthStateChanged, reload,
+  sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut
+} from "@firebase/auth";
+import {firebaseConfig} from "./firebase-project.js";
+
+const auth = getAuth(initializeApp(firebaseConfig));
+const $ = id => document.getElementById(id);
+const dialog = $("account-dialog");
+const credentialsForm = $("account-credentials");
+const profileForm = $("account-profile");
+const emailInput = credentialsForm.elements.email;
+const passwordInput = credentialsForm.elements.password;
+const nicknameInput = profileForm.elements.nickname;
+const verifyPanel = $("account-verify");
+const signOutButton = $("account-sign-out");
+const message = $("account-message");
+const openButtons = document.querySelectorAll("[data-open-account]");
+const busyButtons = [
+  $("account-submit"), $("account-change-mode"), $("account-reset"),
+  $("account-check"), $("account-resend"), profileForm.querySelector("button"), signOutButton
+];
+let mode = "sign-in";
+let profile = null;
+let profileVersion = 0;
+let busy = false;
+
+const continuation = new URL("/", location.origin);
+continuation.searchParams.set("account", "1");
+const actionSettings = {url: continuation.href};
+const returnUrl = new URL(location.href);
+const returningFromEmail = returnUrl.searchParams.get("account") === "1";
+
+function showMessage(text = "", error = false) {
+  message.textContent = text;
+  message.classList.toggle("account-error", error);
+}
+
+function friendlyError(error) {
+  if (!error.code) return error.message || "Something went wrong. Please try again.";
+  switch (error.code) {
+    case "auth/invalid-email": return "Enter a valid email address.";
+    case "auth/weak-password":
+    case "auth/password-does-not-meet-requirements": return "Choose a longer password and try again.";
+    case "auth/invalid-credential":
+    case "auth/user-not-found":
+    case "auth/wrong-password":
+    case "auth/user-disabled": return "The email address or password is incorrect.";
+    case "auth/email-already-in-use": return "Could not create an account. Try signing in or resetting your password.";
+    case "auth/too-many-requests": return "Too many attempts. Please wait a moment before trying again.";
+    case "auth/network-request-failed": return "Could not reach sign-in. Check your connection and try again.";
+    default: return "Could not complete the account request. Please try again.";
+  }
+}
+
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  for (const button of busyButtons) button.disabled = true;
+  showMessage();
+  try {
+    await action();
+  } catch (error) {
+    showMessage(friendlyError(error), true);
+  } finally {
+    busy = false;
+    for (const button of busyButtons) button.disabled = false;
+  }
+}
+
+function render() {
+  const user = auth.currentUser;
+  const needsVerification = user && !user.emailVerified;
+  const creating = mode === "register";
+  const resetting = mode === "reset";
+  const title = user ? (needsVerification ? "Confirm your email" : "Your profile")
+    : creating ? "Create an account" : resetting ? "Reset password" : "Sign in";
+  $("account-title").textContent = title;
+  credentialsForm.hidden = Boolean(user);
+  verifyPanel.hidden = !needsVerification;
+  profileForm.hidden = !user?.emailVerified;
+  signOutButton.hidden = !user;
+  $("account-verify-email").textContent = needsVerification ? user.email : "";
+  $("account-password-label").hidden = resetting;
+  passwordInput.disabled = resetting;
+  passwordInput.autocomplete = creating ? "new-password" : "current-password";
+  $("account-submit").textContent = resetting ? "Send reset link" : title;
+  $("account-change-mode").textContent = mode === "sign-in" ? "Create an account" : "Back to sign in";
+  $("account-reset").hidden = mode !== "sign-in";
+  $("mp-account-status").textContent = profile ? "Playing as " + profile.nickname
+    : needsVerification ? "Email confirmation pending"
+    : user ? "Set a nickname to play with your account" : "Playing as a guest";
+  for (const button of openButtons) button.textContent = user ? "Account" : "Sign in";
+}
+
+function setProfile(nextProfile) {
+  const previousNickname = profile?.nickname || "";
+  profile = nextProfile;
+  const nickname = profile?.nickname || "";
+  nicknameInput.value = nickname;
+  render();
+  if (nickname !== previousNickname)
+    document.dispatchEvent(new CustomEvent("community:account-profile", {detail: {nickname}}));
+}
+
+function setMode(nextMode) {
+  mode = nextMode;
+  passwordInput.value = "";
+  showMessage();
+  render();
+  emailInput.focus();
+}
+
+function openAccount() {
+  if (dialog.open) return;
+  render();
+  dialog.showModal();
+  if (!auth.currentUser) emailInput.focus();
+  else if (auth.currentUser.emailVerified) nicknameInput.focus();
+}
+
+async function requestProfile(user, nickname) {
+  const writing = nickname !== undefined;
+  const headers = {Authorization: "Bearer " + await user.getIdToken()};
+  if (writing) headers["Content-Type"] = "application/json";
+  const response = await fetch("/api/profile", {
+    method: writing ? "PUT" : "GET",
+    headers,
+    cache: "no-store",
+    ...(writing ? {body: JSON.stringify({nickname})} : {})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not load your profile. Please retry.");
+  return data.profile;
+}
+
+async function loadProfile(user) {
+  const version = ++profileVersion;
+  setProfile(null);
+  if (!user?.emailVerified) return;
+  try {
+    const savedProfile = await requestProfile(user);
+    if (version === profileVersion) setProfile(savedProfile);
+  } catch (error) {
+    if (version === profileVersion) showMessage(friendlyError(error), true);
+  }
+}
+
+for (const button of openButtons) button.addEventListener("click", openAccount);
+dialog.addEventListener("close", () => { passwordInput.value = ""; });
+$("account-change-mode").addEventListener("click", () => setMode(mode === "sign-in" ? "register" : "sign-in"));
+$("account-reset").addEventListener("click", () => setMode("reset"));
+
+credentialsForm.addEventListener("submit", event => {
+  event.preventDefault();
+  run(async () => {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (mode === "reset") {
+      try {
+        await sendPasswordResetEmail(auth, email, actionSettings);
+      } catch (error) {
+        if (error.code !== "auth/user-not-found") throw error;
+      }
+      showMessage("If an account exists for that address, a password reset link is on its way.");
+    } else if (mode === "register") {
+      const {user} = await createUserWithEmailAndPassword(auth, email, password);
+      passwordInput.value = "";
+      await sendEmailVerification(user, actionSettings);
+      showMessage("Verification email sent.");
+    } else {
+      await signInWithEmailAndPassword(auth, email, password);
+      passwordInput.value = "";
+    }
+  });
+});
+
+$("account-resend").addEventListener("click", () => run(async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+  await sendEmailVerification(user, actionSettings);
+  showMessage("Verification email sent.");
+}));
+
+$("account-check").addEventListener("click", () => run(async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+  await reload(user);
+  if (!user.emailVerified) {
+    showMessage("Email confirmation is still pending. Open the link in your inbox.");
+    return;
+  }
+  await user.getIdToken(true);
+  await loadProfile(user);
+  nicknameInput.focus();
+}));
+
+profileForm.addEventListener("submit", event => {
+  event.preventDefault();
+  run(async () => {
+    const user = auth.currentUser;
+    if (!user?.emailVerified) return;
+    const version = ++profileVersion;
+    const savedProfile = await requestProfile(user, nicknameInput.value);
+    if (version !== profileVersion) return;
+    setProfile(savedProfile);
+    showMessage("Nickname saved. It will be used the next time you enter a lobby.");
+  });
+});
+
+signOutButton.addEventListener("click", () => run(async () => {
+  await signOut(auth);
+  setMode("sign-in");
+  showMessage("Signed out. You can still play as a guest.");
+}));
+
+onAuthStateChanged(auth, async user => {
+  if (returningFromEmail && user && !user.emailVerified) {
+    try {
+      await reload(user);
+      if (user.emailVerified) await user.getIdToken(true);
+    } catch (error) {
+      showMessage(friendlyError(error), true);
+    }
+  }
+  if (auth.currentUser === user) await loadProfile(user);
+});
+
+window.COMMUNITY_ACCOUNT = {
+  async lobbyToken() {
+    const user = auth.currentUser;
+    return user?.emailVerified && profile ? user.getIdToken() : null;
+  }
+};
+
+if (returningFromEmail) {
+  returnUrl.searchParams.delete("account");
+  history.replaceState(history.state, "", returnUrl);
+  openAccount();
+}

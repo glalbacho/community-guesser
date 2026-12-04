@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/meme.css">
   <link rel="stylesheet" href="css/multiplayer.css">
+  <link rel="stylesheet" href="css/accounts.css">
 </head>
 <body>
   <div class="page">
@@ -50,6 +51,7 @@
       <button type="button" id="show-all-highscores" class="sidebar-options highscores-nav">🏆 &nbsp; All High Scores</button>
       <button type="button" id="open-meme" class="sidebar-options" aria-controls="meme-view">✦ &nbsp; Make it a Meme</button>
       <button type="button" id="open-options" class="sidebar-options" aria-controls="options-view">⚙ &nbsp; Options</button>
+      <button type="button" class="sidebar-options" data-open-account aria-haspopup="dialog">Account</button>
 
     </aside>
     <main class="game">
@@ -244,6 +246,10 @@
       <button type="button" id="multiplayer-back" class="highscores-back">← Back to game</button>
       <h2>Multiplayer</h2>
       <div id="mp-entrance" class="mp-card">
+        <div class="mp-account">
+          <span id="mp-account-status">Playing as a guest</span>
+          <button type="button" class="mp-button secondary" data-open-account aria-haspopup="dialog">Sign in</button>
+        </div>
         <div class="mp-entry-grid">
           <div class="mp-create-choice"><h3>Create a lobby</h3><button id="mp-create" class="mp-button" type="button">Create lobby</button></div>
           <form id="mp-join-form"><h3>Join a lobby</h3><label for="mp-join-name">Your nickname (optional)<input id="mp-join-name" maxlength="64" autocomplete="nickname" placeholder="Nickname"></label><label for="mp-join-code">Lobby code<input id="mp-join-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" required></label><label for="mp-join-password">Lobby password (if required)<input id="mp-join-password" type="password" maxlength="64" autocomplete="off"></label><button id="mp-join" class="mp-button" type="submit">Join lobby</button></form>
@@ -521,6 +527,38 @@
       </div>
     </section>
   </div>
+  <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+    <header>
+      <h2 id="account-title">Sign in</h2>
+      <form method="dialog"><button class="menu-close" aria-label="Close account">×</button></form>
+    </header>
+    <form id="account-credentials">
+      <label>Email address<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+      <label id="account-password-label">Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <button class="primary-action" type="submit" id="account-submit">Sign in</button>
+      <div class="account-links">
+        <button type="button" id="account-change-mode">Create an account</button>
+        <button type="button" id="account-reset">Forgot password?</button>
+      </div>
+    </form>
+    <section id="account-verify" hidden>
+      <p>Open the link we sent to <strong id="account-verify-email"></strong> to confirm your email address.</p>
+      <div class="account-actions">
+        <button class="primary-action" type="button" id="account-check">I confirmed my email</button>
+        <button class="mp-button secondary" type="button" id="account-resend">Resend email</button>
+      </div>
+    </section>
+    <form id="account-profile" hidden>
+      <label>Lobby nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
+      <button class="primary-action" type="submit">Save nickname</button>
+    </form>
+    <p id="account-message" role="status" aria-live="polite"></p>
+    <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
+    <details class="account-privacy">
+      <summary>Account privacy</summary>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID and nickname in Cloudflare D1. Other players see your nickname in a lobby.</p>
+    </details>
+  </dialog>
   <script src="js/episodes.js"></script>
   <script src="js/daily-share.js"></script>
   <script src="js/swipe.js"></script>
@@ -535,6 +573,7 @@
   <script src="js/drawing-editor.js"></script>
   <script src="js/multiplayer-drawing.js"></script>
   <script src="js/multiplayer.js"></script>
+  <script type="module" src="js/accounts.js"></script>
 </body>
 </html>
 

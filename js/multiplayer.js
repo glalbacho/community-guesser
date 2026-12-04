@@ -62,8 +62,11 @@
   }
   function remember(){
     const nickname=state.room.players.find(p=>p.id===state.me.id)?.name||name.value.trim();
-    name.value=nickname;joinName.value=nickname;
-    try{localStorage.setItem(credentialKey(code),token);localStorage.setItem("community-guesser-mp-name",name.value.trim());}catch(_){}
+    if(!name.readOnly)name.value=joinName.value=nickname;
+    try{
+      localStorage.setItem(credentialKey(code),token);
+      if(!state.me.account)localStorage.setItem("community-guesser-mp-name",nickname);
+    }catch(_){}
   }
   function report(message,error=false){status.textContent=message;status.classList.toggle("mp-error",error);}
   function feedback(message,error=false){
@@ -111,6 +114,10 @@
     try{
       const path="/api/multiplayer"+(blob?"?"+new URLSearchParams({action,code,match:details.match,step:details.step}):"");
       const headers=blob?{"Content-Type":blob.type,Authorization:"Bearer "+token}:{"Content-Type":"application/json"};
+      if(action==="create"||action==="join"){
+        const accountToken=await window.COMMUNITY_ACCOUNT?.lobbyToken();
+        if(accountToken)headers.Authorization="Bearer "+accountToken;
+      }
       const response=await fetch(path,{method:"POST",cache:"no-store",headers,signal:controller.signal,
         body:blob||JSON.stringify({action,code,token,...details})});
       let data;
@@ -679,6 +686,13 @@
   });
   document.addEventListener("community:multiplayer-view",event=>activate(event.detail.active,event.detail.code));
   document.addEventListener("visibilitychange",()=>{if(active&&!document.hidden)poll();});
+  document.addEventListener("community:account-profile",event=>{
+    const nickname=event.detail.nickname;
+    name.readOnly=joinName.readOnly=Boolean(nickname);
+    let guestName="";
+    try{guestName=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
+    name.value=joinName.value=nickname||guestName;
+  });
   try{name.value=joinName.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
   loadGuessSettings();
   updateDraftSettings();
