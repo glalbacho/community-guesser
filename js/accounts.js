@@ -14,6 +14,9 @@ const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
 const publicProfileLink = $("account-public-profile");
+const accountMenuActions = $("account-menu-actions");
+const editProfileButton = $("account-edit-profile");
+const publicProfileEdit = $("public-profile-edit");
 const verifyPanel = $("account-verify");
 const signOutButton = $("account-sign-out");
 const message = $("account-message");
@@ -26,6 +29,8 @@ let mode = "sign-in";
 let profile = null;
 let profileVersion = 0;
 let busy = false;
+let editingProfile = false;
+let loadingProfile = false;
 
 const continuation = new URL("/", location.origin);
 continuation.searchParams.set("account", "1");
@@ -75,13 +80,15 @@ function render() {
   const needsVerification = user && !user.emailVerified;
   const creating = mode === "register";
   const resetting = mode === "reset";
-  const title = user ? (needsVerification ? "Confirm your email" : "Your profile")
+  const title = user ? (needsVerification ? "Confirm your email" : editingProfile ? "Edit profile" : "Account")
     : creating ? "Create an account" : resetting ? "Reset password" : "Sign in";
   $("account-title").textContent = title;
   credentialsForm.hidden = Boolean(user);
   verifyPanel.hidden = !needsVerification;
-  profileForm.hidden = !user?.emailVerified;
-  signOutButton.hidden = !user;
+  accountMenuActions.hidden = !user?.emailVerified || editingProfile;
+  profileForm.hidden = !user?.emailVerified || !editingProfile;
+  editProfileButton.disabled = loadingProfile;
+  signOutButton.hidden = !user || editingProfile;
   $("account-verify-email").textContent = needsVerification ? user.email : "";
   $("account-password-label").hidden = resetting;
   passwordInput.disabled = resetting;
@@ -93,6 +100,11 @@ function render() {
     : needsVerification ? "Email confirmation pending"
     : user ? "Set a nickname to play with your account" : "Playing as a guest";
   for (const button of openButtons) button.textContent = user ? "Account" : "Sign in";
+  updatePublicProfileEdit();
+}
+
+function updatePublicProfileEdit() {
+  publicProfileEdit.hidden = !profile?.profileId || location.hash !== "#/profile/" + profile.profileId;
 }
 
 function setProfile(nextProfile) {
@@ -116,12 +128,16 @@ function setMode(nextMode) {
   emailInput.focus();
 }
 
-function openAccount() {
-  if (dialog.open) return;
+function openAccount(edit = false) {
+  if (edit && (!auth.currentUser?.emailVerified || loadingProfile)) return;
+  editingProfile = edit;
+  showMessage();
+  if (edit) nicknameInput.value = profile?.nickname || "";
   render();
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   if (!auth.currentUser) emailInput.focus();
-  else if (auth.currentUser.emailVerified) nicknameInput.focus();
+  else if (edit) nicknameInput.focus();
+  else if (profile?.profileId) publicProfileLink.focus();
 }
 
 async function requestProfile(user, nickname) {
@@ -141,6 +157,7 @@ async function requestProfile(user, nickname) {
 
 async function loadProfile(user) {
   const version = ++profileVersion;
+  loadingProfile = Boolean(user?.emailVerified);
   setProfile(null);
   if (!user?.emailVerified) return;
   try {
@@ -148,10 +165,21 @@ async function loadProfile(user) {
     if (version === profileVersion) setProfile(savedProfile);
   } catch (error) {
     if (version === profileVersion) showMessage(friendlyError(error), true);
+  } finally {
+    if (version === profileVersion) {
+      loadingProfile = false;
+      render();
+    }
   }
 }
 
-for (const button of openButtons) button.addEventListener("click", openAccount);
+for (const button of openButtons) button.addEventListener("click", () => {
+  if ($("menu-toggle").getAttribute("aria-expanded") === "true") $("menu-close").click();
+  openAccount();
+});
+editProfileButton.addEventListener("click", () => openAccount(true));
+publicProfileEdit.addEventListener("click", () => openAccount(true));
+window.addEventListener("hashchange", updatePublicProfileEdit);
 publicProfileLink.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => { passwordInput.value = ""; });
 $("account-change-mode").addEventListener("click", () => setMode(mode === "sign-in" ? "register" : "sign-in"));
@@ -177,6 +205,7 @@ credentialsForm.addEventListener("submit", event => {
     } else {
       await signInWithEmailAndPassword(auth, email, password);
       passwordInput.value = "";
+      dialog.close();
     }
   });
 });
@@ -198,7 +227,8 @@ $("account-check").addEventListener("click", () => run(async () => {
   }
   await user.getIdToken(true);
   await loadProfile(user);
-  nicknameInput.focus();
+  if (profile?.profileId) publicProfileLink.focus();
+  else editProfileButton.focus();
 }));
 
 profileForm.addEventListener("submit", event => {
@@ -210,14 +240,15 @@ profileForm.addEventListener("submit", event => {
     const savedProfile = await requestProfile(user, nicknameInput.value);
     if (version !== profileVersion) return;
     setProfile(savedProfile);
-    showMessage("Nickname saved. It will be used the next time you enter a lobby.");
+    dialog.close();
+    document.dispatchEvent(new CustomEvent("community:profile-saved", {detail: savedProfile}));
   });
 });
 
 signOutButton.addEventListener("click", () => run(async () => {
   await signOut(auth);
-  setMode("sign-in");
-  showMessage("Signed out. You can still play as a guest.");
+  mode = "sign-in";
+  dialog.close();
 }));
 
 onAuthStateChanged(auth, async user => {
@@ -249,5 +280,7 @@ window.COMMUNITY_ACCOUNT = {
 if (returningFromEmail) {
   returnUrl.searchParams.delete("account");
   history.replaceState(history.state, "", returnUrl);
-  openAccount();
+  auth.authStateReady().then(() => {
+    if (!auth.currentUser) openAccount();
+  });
 }

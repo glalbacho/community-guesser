@@ -1359,6 +1359,10 @@
         profileStatus.textContent=error.message||"Profile unavailable.";
     }
   }
+  document.addEventListener("community:profile-saved",event=>{
+    const {profileId,nickname}=event.detail;
+    if(activeView==="profile"&&window.location.hash==="#/profile/"+profileId)profileTitle.textContent=nickname;
+  });
   // Hash routes survive reloads and work on static Cloudflare/GitHub hosting.
   // Examples: #/daily, #/episodeTimeline, #/classic/hard, #/options.
   function gameRoute() {

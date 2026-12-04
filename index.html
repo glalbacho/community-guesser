@@ -493,7 +493,10 @@
     <section id="profile-view" class="highscores-view public-profile" aria-labelledby="public-profile-title" hidden>
       <a class="highscores-back" href="#/highscores">← Hall of Fame</a>
       <div class="public-profile-card">
-        <h2 id="public-profile-title" tabindex="-1">Player profile</h2>
+        <div class="public-profile-header">
+          <h2 id="public-profile-title" tabindex="-1">Player profile</h2>
+          <button type="button" class="mp-button secondary" id="public-profile-edit" aria-haspopup="dialog" hidden>Edit profile</button>
+        </div>
         <p id="public-profile-status" role="status"></p>
         <p id="public-profile-one110" class="public-profile-one110" hidden>🏆 110 Club · Completed all 110 episodes</p>
         <section id="public-profile-records" aria-labelledby="public-profile-records-title" hidden>
@@ -560,10 +563,13 @@
         <button class="mp-button secondary" type="button" id="account-resend">Resend email</button>
       </div>
     </section>
+    <div id="account-menu-actions" class="account-menu-actions" hidden>
+      <a class="mp-button secondary" id="account-public-profile" hidden>View profile</a>
+      <button class="mp-button secondary" type="button" id="account-edit-profile">Edit profile</button>
+    </div>
     <form id="account-profile" hidden>
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
       <button class="primary-action" type="submit">Save nickname</button>
-      <a class="account-profile-link" id="account-public-profile" hidden>View public profile</a>
     </form>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
