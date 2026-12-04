@@ -31,10 +31,11 @@ test("Hall of Fame no longer shows minimum point or mode-count captions",()=>{
   assert.match(game,/caption\.textContent="Website Top 3";/);
 });
 
-test("Keyboard replay requests focus once the async game start succeeds",()=>{
+test("Keyboard replay scrolls to the top and restores focus without scrolling",()=>{
   assert.match(game,/resetGame\(focusAfterReplay=false\)/);
   assert.match(game,/if\(focusInputAfterReplay\)\s*\{\s*focusInputAfterReplay=false;/);
-  assert.match(game,/if\(!gameOver && !awaitingNext && !textAnswer\.hidden && !input\.disabled\)input\.focus\(\);/);
+  assert.match(game,/if\(!gameOver && !awaitingNext && !textAnswer\.hidden && !input\.disabled\)input\.focus\(\{preventScroll:true\}\);/);
+  assert.match(game,/if\(focusAfterReplay\)window\.scrollTo\(\{top:0,behavior:"instant"\}\);/);
   assert.match(game,/event\.preventDefault\(\);\s*resetGame\(true\);\s*\}\);\s*\/\/ First click/);
 });
 

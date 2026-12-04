@@ -19,6 +19,7 @@
 .mp-player.mp-self{border-color:#8cb9ff}.mp-player-name{overflow-wrap:anywhere}.mp-player small{font-size:11px;color:#aebcd0}.mp-player strong{font-size:18px;color:#c6dfff;min-width:15px;text-align:right}
 .mp-clock{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#cce2ff;text-align:center;margin:0 0 15px;min-height:25px}
 .mp-frame{position:relative;min-height:210px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;background:#161c25;border:1px solid #526079;border-radius:10px;overflow:hidden}
+#mp-game .mp-frame{min-height:min(160px,35svh);max-height:max(128px,calc(100svh - 220px))}
 .mp-frame img{display:block;width:100%;height:100%;object-fit:contain}.mp-image-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#c4d0df;background:#1d2533e8;padding:20px;font-size:15px;cursor:pointer}
 .mp-guess-form{display:flex;gap:9px;margin-top:16px}.mp-search{position:relative;flex:1;min-width:0}.mp-search input{width:100%}
 .mp-suggestions{position:absolute;z-index:20;left:0;right:0;bottom:calc(100% + 7px);max-height:250px;overflow-y:auto;border:1px solid #7992b3;border-radius:9px;padding:5px;background:#232e3e;box-shadow:0 8px 24px #0006}
@@ -118,7 +119,7 @@
 .mp-timeline{display:grid;grid-template-columns:repeat(var(--mp-columns,3),minmax(0,1fr));gap:7px}
 .mp-timeline-card{min-width:0;background:#242e3e;border:1px solid #63728c;border-radius:8px;padding:4px;display:grid;gap:4px}
 .mp-timeline-card[aria-pressed=true]{border-color:#f5be59;outline:1px solid #f5be59}
-.mp-timeline-card img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#151a22}
+.mp-timeline-card img{width:100%;aspect-ratio:16/9;max-height:max(42px,calc((100svh - 160px) / var(--mp-rows,1) - 30px));object-fit:contain;background:#151a22}
 .mp-timeline-card span{font-size:.8rem;color:#e5edf8}
 .mp-timeline-card.mp-group-start{border-inline-start:3px solid #e8ad51}
 .mp-history-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:7px;margin-top:8px}

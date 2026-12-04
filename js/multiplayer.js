@@ -14,6 +14,7 @@
   const winCondition=$("mp-win-condition"),goalLimit=$("mp-goal-limit"),duration=$("mp-duration");
   const status=$("mp-status"),members=$("mp-players"),clock=$("mp-clock");
   const start=$("mp-start"),reset=$("mp-reset"),leave=$("mp-leave");
+  const guessForm=$("mp-guess-form"),searchBox=$("mp-search");
   const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
   const suggestions=$("mp-suggestions"),image=$("mp-image"),imageStatus=$("mp-image-status");
   const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
@@ -88,9 +89,15 @@
     const normalized=q.replace(/[^a-z0-9]+/g," ").trim();
     return pool.filter(ep=>guessLabel(ep.id).toLowerCase().replace(/[^a-z0-9]+/g," ").includes(normalized));
   }
-  function choose(ep){selected=ep;input.value=guessLabel(ep.id);clearSuggestions();input.focus();}
+  function choose(ep){selected=ep;input.value=guessLabel(ep.id);clearSuggestions();input.focus({preventScroll:true});}
+  function fitGameView(smooth=false){
+    if(active&&!gamePanel.hidden)
+      window.COMMUNITY_PLAY_VIEWPORT?.fit(frameView.hidden?timeline:frameView,guessForm,{smooth});
+  }
   function showSuggestions(){
-    selected=null;visible=matches(input.value);clearSuggestions();
+    selected=null;clearSuggestions();
+    if(input.disabled||input.readOnly)return;
+    visible=matches(input.value);
     if(!visible.length)return;
     visible.forEach((ep,i)=>{
       const item=document.createElement("button");item.type="button";item.role="option";
@@ -147,6 +154,7 @@
     const buffered=[current,...(data.prefetch||[])].filter(Boolean);
     imageCache.prepare(buffered.flatMap(round=>round.timeline||round.images||[round]));
     render();
+    if(data.room.match&&previousMatch!==data.room.match)fitGameView();
     if(data.outcome){
       const {correct,skipped}=data.outcome;
       feedback(correct?"Correct!":(skipped?"Skipped. ":"Wrong. ")+answerLabel(data.outcome),!correct);
@@ -273,7 +281,7 @@
     image.removeAttribute("src");image.setAttribute("data-round",lastRound);
     effect.hidden=true;
     choices.replaceChildren();choices.hidden=!round?.choices;
-    $("mp-search").hidden=!!(round?.choices||round?.timeline);
+    searchBox.hidden=!!(round?.choices||round?.timeline);
     submit.hidden=!!round?.choices;
     submit.textContent=round?.timeline?"Submit order":"Guess";
     for(const id of round?.choices||[]){
@@ -287,8 +295,9 @@
     $("mp-frame-controls").hidden=!round?.images;
     $("mp-reveal-controls").hidden=!round?.stage;
     if(!round)return;
-    if(round.timeline){showTimeline(round);return;}
-    loadFrame(round);
+    if(round.timeline)showTimeline(round);
+    else loadFrame(round);
+    if(round.number===1&&(round.choices||round.timeline))fitGameView();
   }
   function loadFrame(round){
     const frame=round.images?.[frameIndex]||round;
@@ -355,7 +364,9 @@
     const text=format==="endTagPairs"?"Match each episode screenshot with its end tag in the same row."
       :format==="episodeGroups"?"Put each episode in its own row, in scene order with the end tag last."
       :format==="episodeTimeline"?"Arrange the scenes from earliest to latest.":"Arrange the screenshots in episode broadcast order.";
-    timeline.style.setProperty?.("--mp-columns",timelineColumns());
+    const columns=timelineColumns();
+    timeline.style.setProperty?.("--mp-columns",columns);
+    timeline.style.setProperty?.("--mp-rows",Math.ceil(round.timeline.length/columns));
     instructions.textContent=text+" Select two screenshots to swap them.";
     timelineItems=round.timeline.map((frame,index)=>{
       const card=document.createElement("button"),shot=document.createElement("img"),caption=document.createElement("span");
@@ -400,18 +411,30 @@
     }
     const countdown=playing&&t<s.startsAt;
     const lock=state.me.cooldownUntil>t;
-    const ready=playing&&!countdown&&withinMatch&&!!state.round&&!lock&&imageReady&&
+    const roundOpen=playing&&!countdown&&withinMatch&&!!state.round&&!lock&&
       (!roundTimed||t<s.roundEndsAt)&&(!survival||(!state.me.submitted&&!state.me.eliminated));
-    const textAnswer=!state.round?.choices&&!state.round?.timeline;
-    const wasDisabled=input.disabled;
-    input.disabled=busy||!ready;submit.disabled=busy||!ready;skip.disabled=busy||!ready;
+    const answerRound=state.round||state.pendingRound;
+    const textAnswer=!answerRound?.choices&&!answerRound?.timeline;
+    const ready=!busy&&roundOpen&&imageReady;
+    // Keep focus while the countdown or image load is still blocking answers.
+    const preparing=!busy&&textAnswer&&(countdown||(roundOpen&&!imageReady&&!imageFailed));
+    const wasReadOnly=input.readOnly;
+    const wasLocked=input.disabled||wasReadOnly;
+    input.disabled=!ready&&!preparing;
+    if(wasReadOnly!==preparing)input.readOnly=preparing;
+    submit.disabled=skip.disabled=!ready;
     for(const choice of choices.children)choice.disabled=submit.disabled;
     previousFrame.disabled=frameIndex===0;
     nextFrame.disabled=frameIndex>=(state.round?.images?.length||1)-1;
     const stage=state.round?.stage;
     revealMore.disabled=submit.disabled||!stage||stage>=5;
     $("mp-reveal-stage").textContent=stage?"Reveal "+stage+" / 5"+(survival?"":" · "+(6-stage)+" points"):"";
-    if(wasDisabled&&!input.disabled&&textAnswer)input.focus();
+    if(wasLocked&&ready&&textAnswer){
+      // Some browsers keep a field non-editable until it is refocused
+      // after removing readonly from an already focused input.
+      if(wasReadOnly&&document.activeElement===input)input.blur();
+      input.focus({preventScroll:true});
+    }
     if(countdown){clock.textContent="Starting in "+Math.ceil((s.startsAt-t)/1000);imageStatus.textContent=clock.textContent;}
     else if(playing){
       const deadline=s.mode==="timeAttack"?s.endsAt:state.round?s.roundEndsAt:s.nextAt;
@@ -469,7 +492,7 @@
     catch(error){errorMessage=error.name==="AbortError"?"Connection timed out. Reconnecting…":error.message;}
     finally{
       busy=false;$("mp-create").disabled=false;$("mp-join").disabled=false;$("mp-confirm-create").disabled=false;$("mp-setup-back").disabled=false;
-      if(state){render();if(active&&!gamePanel.hidden&&!input.disabled&&!$("mp-search").hidden)input.focus();}
+      if(state){render();if(active&&!gamePanel.hidden&&!input.disabled&&!input.readOnly&&!searchBox.hidden)input.focus({preventScroll:true});}
       if(errorMessage&&generation===version)report(errorMessage,true);
     }
   }
@@ -650,7 +673,7 @@
     if(submit.disabled||busy||!state?.round)return;
     mutate("guess",{guess,match:state.room.match,round:state.round.token});
   }
-  $("mp-guess-form").addEventListener("submit",event=>{
+  guessForm.addEventListener("submit",event=>{
     event.preventDefault();if(submit.disabled||!state?.round)return;
     if(state.round.timeline){submitRound(timelineItems.map(item=>item.frame.token));return;}
     if(state.round.choices)return;
@@ -672,7 +695,12 @@
     mutate("skip",{match:state.room.match,round:state.round.token});
   });
   input.addEventListener("input",showSuggestions);
+  input.addEventListener("click",()=>fitGameView(true));
+  window.visualViewport?.addEventListener("resize",()=>{
+    if(document.activeElement===input&&!input.disabled)fitGameView();
+  });
   input.addEventListener("keydown",event=>{
+    if(input.disabled||input.readOnly)return;
     if(event.key==="Escape"){clearSuggestions();return;}
     if(event.key==="ArrowDown"||event.key==="ArrowUp"){
       event.preventDefault();if(suggestions.hidden)showSuggestions();highlight(highlighted+(event.key==="ArrowDown"?1:-1));

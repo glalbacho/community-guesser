@@ -1736,7 +1736,7 @@
       // new screenshot arrives, for keyboard-driven replays and Next.
       if(focusInputAfterReplay){
         focusInputAfterReplay=false;
-        if(!gameOver && !awaitingNext && !textAnswer.hidden && !input.disabled)input.focus();
+        if(!gameOver && !awaitingNext && !textAnswer.hidden && !input.disabled)input.focus({preventScroll:true});
       }
     }catch(error){
       if(version===epoch){failedOperation={kind:"round",action,extra};showServerFailure(error);}
@@ -1786,6 +1786,7 @@
     scoreEl.textContent="0";
     high=loadHigh();highEl.textContent=String(high);
     updateShell();
+    if(focusAfterReplay)window.scrollTo({top:0,behavior:"instant"});
     loadedDailyDate=(challenge==="daily"||challenge==="communityle")?dailyDate():null;
     communityleHints={};communityleHistory=[];communityleCompleted=false;
     communityleSolution=null;dailyPlan=[];dailyAnswers=[];dailyGuesses=[];
@@ -2529,7 +2530,7 @@
   timelineSubmit.addEventListener("click",()=>{
     if(!isTimeline())return;
     if(gameOver){
-      if(!timelineSubmit.disabled)resetGame();
+      if(!timelineSubmit.disabled)resetGame(true);
       return;
     }
     if(timelineRevealed){
@@ -2791,12 +2792,12 @@
     event.preventDefault();
     if(refreshDailyAtBoundary())return;
     if (awaitingNext) { advance(); return; }
-    if (gameOver && challenge !== "daily" && challenge !== "communityle") { resetGame(); return; }
+    if (gameOver && challenge !== "daily" && challenge !== "communityle") { resetGame(true); return; }
     if (fourEnabled() || isTimeline() || gameOver) return;
     resolveInput();
   });
   // Legacy standalone replay control is kept hidden for compatibility.
-  restart.addEventListener("click", () => { if (challenge !== "daily") resetGame(); });
+  restart.addEventListener("click", () => { if (challenge !== "daily") resetGame(true); });
   // Enter activates Next after a wrong round or Play again after a loss,
   // even if the disabled answer input caused keyboard focus to move away.
   document.addEventListener("keydown", event => {
@@ -2813,6 +2814,7 @@
       if(remoteBusy)return;
       focusInputAfterReplay=true;
       advance();
+      window.scrollTo({top:0,behavior:"instant"});
       return;
     }
     if (challenge === "daily") return;
@@ -2830,11 +2832,16 @@
   });
   input.addEventListener("click", () => {
     if (gameOver) return;
+    window.COMMUNITY_PLAY_VIEWPORT?.fit(frameViewer,input,{smooth:true});
     if (inputWasFocusedOnPointerDown && !input.value.trim()) {
       fullEpisodeListOpened = true;
       renderSuggestions();
     }
     inputWasFocusedOnPointerDown = false;
+  });
+  window.visualViewport?.addEventListener("resize", () => {
+    if(activeView==="game"&&document.activeElement===input&&!input.disabled)
+      window.COMMUNITY_PLAY_VIEWPORT?.fit(frameViewer,input);
   });
   input.addEventListener("input", () => {
     selected = null; feedback.textContent = "";

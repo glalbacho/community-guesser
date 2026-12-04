@@ -33,7 +33,7 @@ function client(db,clock,{code="",storage=new Map()}={}){
       replaceChildren(...children){this.children=children;},
       querySelectorAll(){return [];},
       addEventListener(type,fn){events.set(type,fn);},
-      focus(){document.activeElement=this;},scrollIntoView(){},closest(){return null;},
+      focus(){document.activeElement=this;},blur(){if(document.activeElement===this)document.activeElement=null;},scrollIntoView(){},closest(){return null;},
       get src(){return src;},set src(value){src=value;attrs.set("src",value);if(value)queueMicrotask(()=>events.get("load")?.({}));}
     };
     return n;
@@ -110,7 +110,7 @@ async function begin(h){
   return s;
 }
 
-test("Two isolated clients create, join by invitation, share the countdown/frame, and safely race a Speed answer",async()=>{
+test("Speed countdown lets players focus the input before they can submit an answer",async()=>{
   const h=await pair();
   assert.equal(h.host.node("mp-entrance").hidden,true);assert.equal(h.guest.node("mp-entrance").hidden,true);
   assert.equal(h.host.node("mp-players").children.length,2);
@@ -118,8 +118,23 @@ test("Two isolated clients create, join by invitation, share the countdown/frame
   await h.host.event("mp-invite","click");
   assert.equal(h.host.copied(),"https://example.test/#/multiplayer/"+h.code);
   assert.ok(!h.host.copied().includes(h.host.storage.get("community-guesser-mp-member-v1:"+h.code)));
-  const s=await begin(h);
+  await h.host.event("mp-start","click");await h.guest.pulse();
+  const s=(await loadRoom(h.db,h.code,h.clock.at)).state;
+  for(const client of [h.host,h.guest]){
+    const field=client.node("mp-guess");
+    assert.equal(field.disabled,false);
+    assert.equal(field.readOnly,true);
+    assert.equal(client.node("mp-guess-submit").disabled,true);
+    assert.equal(client.frame(),null);
+    field.focus();
+    await client.answer(s.sequence[0].episode);
+    assert.equal(client.apiRequests.some(request=>request.action==="guess"),false);
+    assert.equal(client.node("mp-suggestions").hidden,true);
+  }
+  h.clock.at=s.startsAt+1;
+  await Promise.all([h.host.pulse(100),h.guest.pulse(100)]);await settle();
   assert.equal(h.host.node("mp-guess").disabled,false);assert.equal(h.guest.node("mp-guess").disabled,false);
+  assert.equal(h.host.node("mp-guess").readOnly,false);assert.equal(h.guest.node("mp-guess").readOnly,false);
   assert.equal(h.host.frame(),h.guest.frame());
   assert.equal(h.host.document.activeElement,h.host.node("mp-guess"));
   await Promise.all([h.host.answer(s.sequence[0].episode),h.guest.answer(s.sequence[0].episode)]);
