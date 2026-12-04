@@ -40,9 +40,10 @@ test("Keyboard replay requests focus once the async game start succeeds",()=>{
 
 
 test("Custom Game tracks its own score but cannot display or claim website rankings",()=>{
-  assert.match(game,/if\(challenge==="custom"\)return;/);
+  assert.match(game,/if\(challenge==="custom"\|\|challenge==="noEndTags"\)return;/);
   assert.match(game,/else if\(challenge!=="custom"\)checkBoard\(finalScore\)/);
-  assert.match(game,/! \/\^\(daily\|communityle\|season\|custom\):\//);
+  const publicGroups=game.slice(game.indexOf("const highscoreGroups"),game.indexOf("function createHighscoreCard"));
+  assert.doesNotMatch(publicGroups,/custom:/);
   assert.doesNotMatch(game,/Custom Game · saved settings/);
   assert.match(game,/function modeHighKey\(\)/);
   assert.match(game,/function setHigh\(\)/);

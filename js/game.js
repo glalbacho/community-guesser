@@ -44,9 +44,10 @@
   const timelineEpisodeHint = $("timeline-episode-hint");
   const timelineShowEpisode = $("timeline-show-episode");
   const timelineEpisodeName = $("timeline-episode-name");
-  const highscoresView = $("highscores-view"), highscoresGrid = $("highscores-grid");
+  const highscoresView = $("highscores-view"), highscoresGroups = $("highscores-groups");
   const highscoresStatus = $("highscores-status"), highscoresOpen = $("show-all-highscores");
   const highscoresBack = $("highscores-back"), highscoresRefresh = $("highscores-refresh");
+  const featuredOne110Status = $("highscores-one110-status"), featuredOne110Finishers = $("highscores-one110-finishers");
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
   const multiplayerView=$("multiplayer-view"),multiplayerOpen=$("open-multiplayer");
@@ -466,8 +467,7 @@
   }
   async function checkBoard(finalScore) {
     clearBoard();
-    // Custom games have incomparable rules and never use a global leaderboard.
-    if(challenge==="custom")return;
+    if(challenge==="custom"||challenge==="noEndTags")return;
     const requestVersion = boardRequest;
     boardMode = boardKey();
     boardScore = finalScore;
@@ -1122,6 +1122,25 @@
       won ? "correct" : "wrong");
   }
 
+  function appendOne110Finishers(list,entries){
+    for(const entry of entries){
+      const item=document.createElement("li");
+      const name=document.createElement("span");
+      name.className="one110-hall-member";
+      name.textContent=entry.name;
+      const date=document.createElement("span");
+      date.className="one110-hall-date";
+      const completed=new Date(entry.created_at);
+      date.textContent=Number.isFinite(completed.getTime())
+        ?completed.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})
+        :"Completed";
+      item.append(name,date);
+      list.appendChild(item);
+    }
+  }
+  function one110FinisherCount(total){
+    return total+" player"+(total===1?" has":"s have")+" completed all 110 episodes.";
+  }
   // One Life, 110 has an unranked completion hall. Load entries in pages,
   // so every verified finisher can join without growing one huge response.
   async function loadOne110Hall({reset=false,offer=false}={}){
@@ -1144,28 +1163,14 @@
       const data=await response.json();
       if(version!==one110FetchVersion||challenge!=="one110")return;
       if(!Array.isArray(data.entries))throw new Error("Invalid completion list.");
-      for(const entry of data.entries){
-        const item=document.createElement("li");
-        const name=document.createElement("span");
-        name.className="one110-hall-member";
-        name.textContent=entry.name;
-        const date=document.createElement("span");
-        date.className="one110-hall-date";
-        const completed=new Date(entry.created_at);
-        date.textContent=Number.isFinite(completed.getTime())
-          ?completed.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})
-          :"Completed";
-        item.appendChild(name);
-        item.appendChild(date);
-        one110HallList.appendChild(item);
-      }
+      appendOne110Finishers(one110HallList,data.entries);
       one110Cursor=data.nextCursor||null;
       one110HallMore.hidden=!one110Cursor;
       one110HallMore.disabled=false;
       const total=Number(data.total)||0;
       one110HallStatus.textContent=total===0
         ?"No perfect runs registered yet. Be the first!"
-        :total+" player"+(total===1?" has":"s have")+" completed all 110 episodes.";
+        :one110FinisherCount(total);
       if(data.submitted){
         boardAlreadySubmitted=true;
         one110Claim.hidden=true;
@@ -1184,74 +1189,99 @@
   }
   one110HallMore.addEventListener("click",()=>loadOne110Hall());
 
-  // A single read-only Hall of Fame. It never treats local browser scores
-  // as global results when the D1 binding is not configured.
-  function publicScoreboards() {
-    const basic=[
-      ["classic:easy","Easy Mode"],["classic:normal","Normal Mode"],
-      ["classic:hard","Hard Mode"],["classic:impossible","Impossible Mode"],
-      ["challenge:endTags","End Tags"],["challenge:noEndTags","No End Tags"],["challenge:endTagPairs","End Tag Match"],["challenge:episodeGroups","Mixed Episode Timeline"],
-      ["challenge:four","Four Choices"],
-      ["challenge:timeline","Timeline Challenge"],["challenge:episodeTimeline","Episode Timeline"],
-      ["challenge:progressive","Progressive Reveal"]
-    ];
-    return basic;
-  }
-  function publicScoreboardName(mode) {
-    const known=publicScoreboards().find(row=>row[0]===mode);
-    if(known)return known[1];
-    return mode;
-  }
-  function showHighscoreCards(boards) {
-    highscoresGrid.replaceChildren();
-    boards.forEach(board=>{
-      const card=document.createElement("article");
-      card.className="highscores-card";
-      const title=document.createElement("h3"); title.textContent=board.name;
-      const caption=document.createElement("p"); caption.className="highscores-card-sub";
-      caption.textContent="Website Top 3";
-      card.appendChild(title);card.appendChild(caption);
-      if(!board.entries.length){
-        const empty=document.createElement("p");empty.className="hs-empty";
-        empty.textContent="No records yet";card.appendChild(empty);
-      }else{
-        const list=document.createElement("ol");
-        board.entries.slice(0,3).forEach((entry,i)=>{
-          const li=document.createElement("li");
-          const name=document.createElement("span"); name.className="hs-name";
-          name.textContent="#"+(i+1)+"  "+entry.name;
-          const points=document.createElement("span");points.className="hs-points";
-          points.textContent=entry.score+" pts";
-          li.appendChild(name);li.appendChild(points);list.appendChild(li);
-        });
-        card.appendChild(list);
-      }
-      highscoresGrid.appendChild(card);
+  const highscoreGroups=[
+    ["Classic Games",["classic:easy","classic:normal","classic:hard","classic:impossible"]],
+    ["Game Variants",["challenge:progressive","challenge:four","challenge:endTags"]],
+    ["Timeline & Matching Games",["challenge:timeline","challenge:episodeTimeline","challenge:episodeGroups","challenge:endTagPairs"]]
+  ];
+  function createHighscoreCard(key,entries){
+    const [type,mode]=key.split(":");
+    const isClassic=type==="classic";
+    const title=document.createElement("h4");
+    title.textContent=isClassic?mode[0].toUpperCase()+mode.slice(1)+" Mode":challengeNames[mode];
+    const card=document.createElement("article");
+    card.className="highscores-card";
+    const caption=document.createElement("p");
+    caption.className="highscores-card-sub";
+    caption.textContent="Website Top 3";
+    card.append(title,caption);
+    if(!entries.length){
+      const empty=document.createElement("p");
+      empty.className="hs-empty";
+      empty.textContent="No records yet";
+      const link=document.createElement("a");
+      link.className="highscores-play";
+      link.href=isClassic?"#/classic/"+mode:"#/"+mode;
+      link.textContent="Play "+title.textContent;
+      card.append(empty,link);
+      return card;
+    }
+    const list=document.createElement("ol");
+    entries.slice(0,3).forEach((entry,i)=>{
+      const li=document.createElement("li");
+      const name=document.createElement("span");
+      name.className="hs-name";
+      name.textContent="#"+(i+1)+"  "+entry.name;
+      const points=document.createElement("span");
+      points.className="hs-points";
+      points.textContent=entry.score+" pts";
+      li.append(name,points);
+      list.appendChild(li);
     });
+    card.appendChild(list);
+    return card;
+  }
+  function showHighscoreGroups(boards){
+    for(const [heading,modes] of highscoreGroups){
+      const group=document.createElement("section");
+      group.className="highscores-group";
+      const title=document.createElement("h3");
+      title.textContent=heading;
+      const grid=document.createElement("div");
+      grid.className="highscores-grid";
+      for(const mode of modes)grid.appendChild(createHighscoreCard(mode,boards.get(mode)||[]));
+      group.append(title,grid);
+      highscoresGroups.appendChild(group);
+    }
+  }
+  const isCurrentHighscoresRequest=version=>version===highscoresFetchVersion&&highscoresOpenState;
+  async function loadFeaturedOne110(requestVersion){
+    featuredOne110Status.textContent="Loading the 110 Club…";
+    featuredOne110Finishers.hidden=true;
+    featuredOne110Finishers.replaceChildren();
+    try{
+      const response=await fetch("/api/one110",{cache:"no-store"});
+      if(!response.ok)throw new Error("Unavailable");
+      const data=await response.json();
+      if(!isCurrentHighscoresRequest(requestVersion))return;
+      if(!Number.isSafeInteger(data.total)||data.total<0||!Array.isArray(data.entries))throw new Error("Invalid completion list");
+      featuredOne110Status.textContent=data.total===0
+        ?"No perfect runs yet. Be the first to finish all 110!"
+        :one110FinisherCount(data.total);
+      appendOne110Finishers(featuredOne110Finishers,data.entries.slice(0,3));
+      featuredOne110Finishers.hidden=!data.entries.length;
+    }catch(_){
+      if(isCurrentHighscoresRequest(requestVersion))
+        featuredOne110Status.textContent="The 110 Club is temporarily unavailable.";
+    }
   }
   async function loadAllHighscores() {
     const requestVersion=++highscoresFetchVersion;
+    loadFeaturedOne110(requestVersion);
     highscoresStatus.textContent="Loading website rankings…";
-    highscoresGrid.replaceChildren();
+    highscoresGroups.replaceChildren();
     try{
       const response=await fetch("/api/leaderboard?catalog=1",{cache:"no-store"});
       if(!response.ok)throw new Error("Not configured");
       const data=await response.json();
-      if(requestVersion!==highscoresFetchVersion||!highscoresOpenState)return;
+      if(!isCurrentHighscoresRequest(requestVersion))return;
       if(!Array.isArray(data.boards))throw new Error("Bad response");
-      const available=new Map(data.boards.map(entry=>[entry.mode,entry.entries]));
-      const basic=publicScoreboards();
-      const existing=new Set(basic.map(item=>item[0]));
-      const more=data.boards.filter(entry=>!existing.has(entry.mode)&&! /^(daily|communityle|season|custom):/.test(entry.mode)&&entry.mode!=="challenge:one110")
-        .map(entry=>[entry.mode,publicScoreboardName(entry.mode)]);
-      showHighscoreCards([...basic,...more].map(([mode,name])=>({
-        mode,name,entries:available.get(mode)||[]
-      })));
-      highscoresStatus.textContent="Website Top 3 by game mode.";
+      showHighscoreGroups(new Map(data.boards.map(entry=>[entry.mode,entry.entries])));
+      highscoresStatus.textContent="";
     }catch(_){
-      if(requestVersion!==highscoresFetchVersion||!highscoresOpenState)return;
-      highscoresGrid.replaceChildren();
-      highscoresStatus.textContent="Website-wide high scores are not available yet. Connect the Cloudflare D1 database to activate the rankings.";
+      if(!isCurrentHighscoresRequest(requestVersion))return;
+      highscoresGroups.replaceChildren();
+      highscoresStatus.textContent="Website rankings are temporarily unavailable.";
     }
   }
   // Hash routes survive reloads and work on static Cloudflare/GitHub hosting.
@@ -1261,7 +1291,7 @@
     if(challenge==="classic")return "";
     return "/"+challenge;
   }
-  function setRoute(route) {
+  function setRoute(route,{replace=false}={}) {
     if(!window.location)return;
     const currentHash=window.location.hash || "";
     const targetHash=route?"#"+route:"";
@@ -1270,7 +1300,8 @@
     // static hosting serves the same HTML on reload without rewrite rules.
     if(typeof window.history?.pushState==="function") {
       const base=(window.location.pathname || "/")+(window.location.search || "");
-      window.history.pushState(null,"",base+targetHash);
+      if(replace)window.history.replaceState(null,"",base+targetHash);
+      else window.history.pushState(null,"",base+targetHash);
     }else if(route){
       window.location.hash=targetHash;
     }else{
@@ -1305,11 +1336,11 @@
       return;
     }
     if(name==="classic"&&["easy","normal","hard","impossible"].includes(parts[1])){
-      // One-time migration from old #/classic/easy URLs to the homepage.
+      // Difficulty links land on the Classic homepage without adding a redirect to browser history.
       mode=parts[1];modeSelect.value=mode;
       window.COMMUNITY_SELECTS?.sync(modeSelect);
       try{localStorage.setItem(modeKey,mode);}catch(_){}
-      setRoute("");
+      setRoute("",{replace:true});
     }
     if(challengeNames[name] && name!=="classic")challenge=name;
     else {
@@ -1320,6 +1351,8 @@
     if(challenge==="custom")customStarted=false;
     resetGame();
     activeView="game";
+    highscoresOpenState=false;
+    highscoresFetchVersion++;
     gameView.hidden=false;highscoresView.hidden=true;optionsView.hidden=true;memeView.hidden=true;
     if(multiplayerView)multiplayerView.hidden=true;
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:false,code:""}}));

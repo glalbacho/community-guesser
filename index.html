@@ -462,15 +462,26 @@
         <label class="option-toggle"><input id="option-sound-wrong" type="checkbox"><span><strong>Sound after wrong answers</strong></span></label>
       </section>
     </section>
-    <section id="highscores-view" class="highscores-view" aria-label="All website high scores" hidden>
+    <section id="highscores-view" class="highscores-view" aria-labelledby="highscores-title" hidden>
       <div class="highscores-view-top">
         <button type="button" id="highscores-back" class="highscores-back">← Back to game</button>
-        <span class="highscores-overline">COMMUNITY GUESSER</span>
-        <h2>Hall of Fame</h2>
-        <p>Website-wide Top 3 for streak and challenge modes. Daily Challenge and Communityle use private, shareable results instead.</p>
+        <h2 id="highscores-title">Hall of Fame</h2>
       </div>
+      <section class="highscores-featured" aria-labelledby="highscores-one110-title">
+        <div>
+          <p class="highscores-featured-label">The ultimate challenge</p>
+          <h3 id="highscores-one110-title">One Life, 110</h3>
+          <p class="highscores-featured-rules">Guess all 110 episodes exactly once. One wrong guess ends the run.</p>
+          <a class="highscores-play highscores-featured-play" href="#/one110">Play One Life, 110 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="highscores-featured-club">
+          <h4>The 110 Club</h4>
+          <p id="highscores-one110-status" role="status"></p>
+          <ul id="highscores-one110-finishers" class="one110-hall-list" aria-label="Latest finishers" hidden></ul>
+        </div>
+      </section>
       <p id="highscores-status" class="highscores-status" role="status" aria-live="polite"></p>
-      <div id="highscores-grid" class="highscores-grid"></div>
+      <div id="highscores-groups" class="highscores-groups"></div>
       <button type="button" id="highscores-refresh" class="highscores-refresh">Refresh rankings</button>
     </section>
     <section id="meme-view" class="meme-view" aria-label="Make it a Meme studio" hidden>

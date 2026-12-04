@@ -224,21 +224,39 @@ button,select,input{font-family:inherit}
 .highscores-view-top{margin-bottom:18px}
 .highscores-back,.highscores-refresh{border-radius:9px;border:1px solid #66758b;color:#f3f5fa;background:#303b4b;padding:11px 15px;cursor:pointer}
 .highscores-overline{display:block;color:#9fb6d7;letter-spacing:.19em;font-size:10px;font-weight:700;margin:26px 0 8px}
-.highscores-view h2{font-size:clamp(28px,5vw,42px);margin:0 0 9px}
-.highscores-view-top p{max-width:640px;color:#bfc8d7;line-height:1.55;font-size:14px}
+.highscores-view h2{font-size:clamp(28px,5vw,42px);margin:24px 0 0}
+.highscores-featured{display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:clamp(20px,4vw,48px);padding:clamp(20px,4vw,44px);border:1px solid #b3975e;border-radius:20px;background:radial-gradient(ellipse at top left,#58452c,transparent 72%),linear-gradient(125deg,#332b25,#24252f);box-shadow:0 15px 40px #0004}
+.highscores-featured-label{margin:0 0 8px;color:#f0cc86;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.highscores-featured h3{margin:0;color:#ffefce;font-size:clamp(32px,5vw,58px);line-height:1.05;letter-spacing:-.03em}
+.highscores-featured-rules{margin:13px 0 20px;max-width:33ch;color:#e3d6c6;font-size:15px;line-height:1.5}
+.highscores-featured-club{min-width:0;padding:clamp(16px,3vw,26px);border:1px solid #8e7752;border-radius:14px;background:#1a1922b3}
+.highscores-featured-club h4{margin:0;color:#f5d89d;font-size:20px}
+.highscores-featured-club p{margin:8px 0 0;color:#f0e5d6;font-size:15px;line-height:1.5}
+.highscores-featured-club .one110-hall-list{grid-template-columns:1fr}
 .highscores-status{color:#bac5d7;font-size:14px;line-height:1.5;margin:15px 0}
-.highscores-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:18px 0}
+.highscores-status:empty{display:none}
+.highscores-groups{display:grid;gap:26px;margin:28px 0 20px}
+.highscores-group h3{margin:0 0 12px;font-size:clamp(19px,3vw,24px)}
+.highscores-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.highscores-grid:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
 .highscores-card{border:1px solid #556175;background:#292f3a;border-radius:13px;padding:16px;min-width:0}
-.highscores-card h3{font-size:17px;line-height:1.35;margin:0 0 5px}
+.highscores-card h4{font-size:17px;line-height:1.35;margin:0 0 5px}
 .highscores-card .highscores-card-sub{font-size:11px;color:#acb8cc;margin:0 0 13px;line-height:1.5}
 .highscores-card ol{list-style:none;margin:0;padding:0;display:grid;gap:7px}
 .highscores-card li{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#333e4d;border-radius:8px;padding:9px 10px;font-size:13px}
 .highscores-card li:first-child{background:#48402e}
 .highscores-card .hs-name{min-width:0;overflow-wrap:anywhere}
 .highscores-card .hs-points{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}
-.highscores-card .hs-empty{color:#9eaabd;font-size:12px}
-@media(max-width:880px){.highscores-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.highscores-grid{grid-template-columns:1fr}.highscores-view{width:calc(100% - 24px)}}
+.highscores-card .hs-empty{color:#bfc9d9;font-size:13px;margin:0 0 8px}
+.highscores-play{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #6c85aa;border-radius:9px;background:#303e53;color:#ecf4ff;font-size:13px;font-weight:700;text-decoration:none}
+.highscores-play:hover{background:#405576}
+.highscores-play:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.highscores-featured-play{background:#f3d28e;border-color:#ffe2a5;color:#2e2112;font-size:15px;padding-inline:16px}
+.highscores-featured-play:hover{background:#ffe3a9}
+@media(max-width:1160px){.highscores-view-top .highscores-back{margin-inline-start:52px}}
+@media(max-width:900px){.highscores-grid,.highscores-grid:has(> :nth-child(3):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.highscores-featured{grid-template-columns:1fr}}
+@media(max-width:460px){.highscores-grid,.highscores-grid:has(> :nth-child(3):last-child){grid-template-columns:1fr}.highscores-view{width:calc(100% - 24px)}}
 
 /* Entire-card touch / mouse dragging; prevent image ghost and text selection */
 .timeline-card,.timeline-card *{
