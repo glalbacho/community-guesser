@@ -190,7 +190,7 @@
     <div id="leaderboard-modal" class="leaderboard-modal" hidden>
       <div class="leaderboard-modal-backdrop" id="leaderboard-modal-backdrop"></div>
       <section class="leaderboard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="leaderboard-modal-title" aria-describedby="leaderboard-modal-description" tabindex="-1">
-        <button type="button" id="leaderboard-modal-close" class="leaderboard-modal-close" aria-label="Close Top 3 nickname dialog">×</button>
+        <button type="button" id="leaderboard-modal-close" class="leaderboard-modal-close" aria-label="Close score dialog">×</button>
         <div class="leaderboard-modal-medal" aria-hidden="true">🏆</div>
         <div class="leaderboard-modal-eyebrow" id="leaderboard-modal-eyebrow">NEW HIGH SCORE</div>
         <h2 id="leaderboard-modal-title">You made the Top 3!</h2>
@@ -203,6 +203,15 @@
           <p class="leaderboard-note">Your nickname and score are public. Don't enter private information.</p>
           <button type="button" id="leaderboard-modal-later" class="leaderboard-modal-later">Not now</button>
         </form>
+        <div id="leaderboard-guest-receipt" class="leaderboard-guest-receipt" hidden>
+          <button type="button" id="leaderboard-link-account" class="primary-action">Add to my profile</button>
+          <label for="leaderboard-claim-code">Claim code · valid for 24 hours</label>
+          <div class="leaderboard-claim-code-row">
+            <input id="leaderboard-claim-code" type="text" readonly>
+            <button type="button" id="leaderboard-copy-code" class="mp-button secondary">Copy code</button>
+          </div>
+          <p id="leaderboard-code-status" class="leaderboard-note" role="status"></p>
+        </div>
       </section>
     </div>
     <div id="daily-result-modal" class="daily-result-modal" hidden>
@@ -533,6 +542,10 @@
             <h3 id="public-profile-records-title">Current Top 3 records</h3>
             <ul id="public-profile-scores" class="public-profile-scores"></ul>
           </section>
+          <section id="public-profile-personal" class="public-profile-section" aria-labelledby="public-profile-personal-title" hidden>
+            <h3 id="public-profile-personal-title">Personal records</h3>
+            <ul id="public-profile-personal-scores" class="public-profile-scores"></ul>
+          </section>
         </div>
       </div>
     </section>
@@ -597,7 +610,15 @@
     <div id="account-menu-actions" class="account-menu-actions" hidden>
       <a class="mp-button secondary" id="account-public-profile" hidden>View profile</a>
       <button class="mp-button secondary" type="button" id="account-edit-profile">Edit profile</button>
+      <button class="mp-button secondary" type="button" id="account-claim-score">Claim a guest score</button>
     </div>
+    <form id="account-score-claim" hidden>
+      <label>Claim code<input name="code" maxlength="64" required autocomplete="off" spellcheck="false"></label>
+      <div class="account-actions">
+        <button class="primary-action" type="submit" id="account-claim-submit">Add to profile</button>
+        <button class="mp-button secondary" type="button" id="account-claim-back">Back</button>
+      </div>
+    </form>
     <form id="account-profile" hidden>
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
       <label>Avatar<select name="avatar"><option value="">My initials</option></select></label>

@@ -4,8 +4,8 @@ import {load, EPISODES, json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupFinishers} from "../../src/server/rankings-db.js";
+import {existingRankingClaim, ONE110_MODE as MODE, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
 
-const MODE="challenge:one110";
 const PAGE_SIZE=50;
 
 function isWinner(row){
@@ -47,20 +47,26 @@ export async function onRequest({request,env}){
     let input;
     try{input=await request.json();}catch(_){return json({error:"Invalid JSON."},400);}
     const {name,profileId}=await rankingIdentity(env.DB,request,input?.name);
+    const hash=!profileId&&input?.claimCode!==undefined?await rankingClaimHash(input.claimCode):null;
     const session=await load(env.DB,input?.session);
     if(!isWinner(session))
       return json({error:"Only players who correctly identified all 110 episodes in one life can join."},403);
-    if(session.submitted)return json({error:"This completed run was already registered.",submitted:true},409);
+    const submitted=async()=>json({error:"This completed run was already registered.",submitted:true,
+      ...await existingRankingClaim(env.DB,hash,session.id)},409);
+    if(session.submitted)return await submitted();
+    const createdAt=Date.now();
+    const {statements,receipt}=await prepareRankingClaim(env.DB,hash,session.id,MODE,session.state.score,createdAt);
     const [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO cg_one110_finishers (session_id,name,created_at,profile_id)
         SELECT ?,?,?,? FROM cg_sessions WHERE id=? AND version=? AND submitted=0`)
-        .bind(session.id,name,Date.now(),profileId,session.id,session.version),
+        .bind(session.id,name,createdAt,profileId,session.id,session.version),
       env.DB.prepare("UPDATE cg_sessions SET submitted=1 WHERE id=? AND version=? AND submitted=0 AND changes()=1")
-        .bind(session.id,session.version)
+        .bind(session.id,session.version),
+      ...statements
     ]);
-    if(inserted.meta?.changes!==1)return json({error:"This completed run is already registered.",submitted:true},409);
+    if(inserted.meta?.changes!==1)return await submitted();
     const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM cg_one110_finishers").first();
-    return json({accepted:true,submitted:true,name,total:total?.total||0},201);
+    return json({accepted:true,submitted:true,name,total:total?.total||0,...receipt},201);
   }catch(error){
     if(error instanceof AccountError)return json({error:error.message},error.status);
     console.error("One Life, 110 finishers API error",error);

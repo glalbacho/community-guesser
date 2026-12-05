@@ -3,6 +3,7 @@ import {rateLimit} from "../../src/server/rate-limit.js";
 import { load, setup as setupGame, json } from "../../src/server/engine.js";
 import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupLeaderboard} from "../../src/server/rankings-db.js";
+import {existingRankingClaim, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
 
 const allowedMode=mode=>typeof mode==="string"&&(
   /^classic:(easy|normal|hard|impossible)$/.test(mode)||
@@ -48,32 +49,38 @@ export async function onRequest({request,env}){
     try{input=await request.json();}catch(_){return json({error:"Invalid JSON."},400);}
     if(!input||!allowedMode(input.mode))return json({error:"Invalid mode."},400);
     const {name,profileId}=await rankingIdentity(env.DB,request,input.name);
+    const hash=!profileId&&input.claimCode!==undefined?await rankingClaimHash(input.claimCode):null;
     await setupGame(env.DB);
     const session=await load(env.DB,input.session);
     if(!session||session.mode!==input.mode||!session.state.finished)
       return json({error:"A completed, server-verified game is required."},403);
-    if(session.submitted)return json({error:"This result has already been submitted.",submitted:true,entries:publicRows(await getBoard(env.DB,input.mode))},409);
+    const submitted=async()=>json({error:"This result has already been submitted.",submitted:true,
+      entries:publicRows(await getBoard(env.DB,input.mode)),...await existingRankingClaim(env.DB,hash,session.id)},409);
+    if(session.submitted)return await submitted();
     const score=session.state.score;
     if(!Number.isInteger(score)||score<1||score>100000)
       return json({error:"At least 1 verified point is required."},400);
-    // Keep insertion, the session claim and the Top 3 cutoff in one transaction.
+    const createdAt=Date.now();
+    const {statements,receipt}=await prepareRankingClaim(env.DB,hash,session.id,input.mode,score,createdAt);
+    // Keep insertion, the session claim, the guest receipt and the Top 3 cutoff in one transaction.
     const [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO cg_leaderboard (mode,name,score,created_at,profile_id)
         SELECT ?,?,?,?,? FROM cg_sessions WHERE id=? AND version=? AND submitted=0
         AND (SELECT COUNT(*) FROM cg_leaderboard WHERE mode=? AND score>=?)<3`)
-        .bind(input.mode,name,score,Date.now(),profileId,session.id,session.version,input.mode,score),
+        .bind(input.mode,name,score,createdAt,profileId,session.id,session.version,input.mode,score),
       env.DB.prepare("UPDATE cg_sessions SET submitted=1 WHERE id=? AND version=? AND submitted=0 AND changes()=1")
         .bind(session.id,session.version),
+      ...statements,
       env.DB.prepare("DELETE FROM cg_leaderboard WHERE mode=? AND id NOT IN (SELECT id FROM cg_leaderboard WHERE mode=? ORDER BY score DESC,created_at ASC,id ASC LIMIT 3)")
         .bind(input.mode,input.mode)
     ]);
     const after=await getBoard(env.DB,input.mode);
     if(inserted.meta?.changes!==1){
       const current=await load(env.DB,input.session);
-      if(current?.submitted)return json({error:"This result was already submitted.",submitted:true,entries:publicRows(after)},409);
+      if(current?.submitted)return await submitted();
       return json({error:"This result is not in the website Top 3.",accepted:false,entries:publicRows(after)},409);
     }
-    return json({accepted:true,score,entries:publicRows(after)},201);
+    return json({accepted:true,score,entries:publicRows(after),...receipt},201);
   }catch(error){
     if(error instanceof AccountError)return json({error:error.message},error.status);
     console.error("Leaderboard error",error);

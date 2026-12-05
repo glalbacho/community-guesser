@@ -5,12 +5,18 @@ import {
 } from "@firebase/auth";
 import {firebaseConfig} from "./firebase-project.js";
 import {profileAvatars} from "./profile-options.js";
+import {
+  clearPendingScoreClaim, guestScoreCode, latestGuestScore, pendingScoreClaim, queueScoreClaim, rememberGuestScore
+} from "./guest-score-codes.js";
 
 const auth = getAuth(initializeApp(firebaseConfig));
 const $ = id => document.getElementById(id);
 const dialog = $("account-dialog");
 const credentialsForm = $("account-credentials");
 const profileForm = $("account-profile");
+const scoreClaimForm = $("account-score-claim");
+const scoreCodeInput = scoreClaimForm.elements.code;
+const scoreClaimSubmit = $("account-claim-submit");
 const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
@@ -49,6 +55,8 @@ let profileVersion = 0;
 let busy = false;
 let editingProfile = false;
 let loadingProfile = false;
+let enteringClaimCode = false;
+let redeemingScore = false;
 
 const continuation = new URL("/", location.origin);
 continuation.searchParams.set("account", "1");
@@ -98,15 +106,19 @@ function render() {
   const needsVerification = user && !user.emailVerified;
   const creating = mode === "register";
   const resetting = mode === "reset";
-  const title = user ? (needsVerification ? "Confirm your email" : editingProfile ? "Edit profile" : "Account")
+  const accountTitle = editingProfile ? "Edit profile" : enteringClaimCode ? "Claim a guest score" : "Account";
+  const title = user ? (needsVerification ? "Confirm your email" : accountTitle)
     : creating ? "Create an account" : resetting ? "Reset password" : "Sign in";
   $("account-title").textContent = title;
   credentialsForm.hidden = Boolean(user);
   verifyPanel.hidden = !needsVerification;
-  accountMenuActions.hidden = !user?.emailVerified || editingProfile;
+  accountMenuActions.hidden = !user?.emailVerified || editingProfile || enteringClaimCode;
   profileForm.hidden = !user?.emailVerified || !editingProfile;
+  scoreClaimForm.hidden = !user?.emailVerified || !enteringClaimCode;
+  scoreClaimSubmit.disabled = redeemingScore;
   editProfileButton.disabled = loadingProfile;
-  signOutButton.hidden = !user || editingProfile;
+  $("account-claim-score").disabled = loadingProfile;
+  signOutButton.hidden = !user || editingProfile || enteringClaimCode;
   $("account-verify-email").textContent = needsVerification ? user.email : "";
   $("account-password-label").hidden = resetting;
   passwordInput.disabled = resetting;
@@ -152,6 +164,7 @@ function setMode(nextMode) {
 function openAccount(edit = false) {
   if (edit && (!auth.currentUser?.emailVerified || loadingProfile)) return;
   editingProfile = edit;
+  enteringClaimCode = false;
   showMessage();
   if (edit) {
     nicknameInput.value = profile?.nickname || "";
@@ -188,7 +201,10 @@ async function loadProfile(user) {
   if (!user?.emailVerified) return;
   try {
     const savedProfile = await requestProfile(user);
-    if (version === profileVersion) setProfile(savedProfile);
+    if (version !== profileVersion) return;
+    loadingProfile = false;
+    setProfile(savedProfile);
+    await continueScoreClaim();
   } catch (error) {
     if (version === profileVersion) showMessage(friendlyError(error), true);
   } finally {
@@ -199,12 +215,86 @@ async function loadProfile(user) {
   }
 }
 
+function openScoreClaim(code = latestGuestScore()) {
+  editingProfile = false;
+  enteringClaimCode = true;
+  scoreCodeInput.value = code;
+  showMessage();
+  render();
+  if (!dialog.open) dialog.showModal();
+  scoreCodeInput.focus();
+}
+
+async function redeemGuestScore(code) {
+  if (redeemingScore) return;
+  const user = auth.currentUser;
+  if (!user?.emailVerified || !profile) return;
+  redeemingScore = true;
+  render();
+  showMessage("Adding your score…");
+  try {
+    const token = await user.getIdToken();
+    if (auth.currentUser !== user) return;
+    const response = await fetch("/api/ranking-claim", {
+      method: "POST",
+      headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      body: JSON.stringify({code})
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if ([400, 404, 409].includes(response.status)) clearPendingScoreClaim(code, true);
+      throw new Error(result.error || "Could not add this score. Please retry.");
+    }
+    clearPendingScoreClaim(code, true);
+    if (auth.currentUser !== user) return;
+    enteringClaimCode = false;
+    scoreCodeInput.value = "";
+    render();
+    showMessage("Score added to your profile.");
+    publicProfileLink.focus();
+    document.dispatchEvent(new CustomEvent("community:ranking-claimed", {detail: result}));
+  } catch (error) {
+    if (auth.currentUser === user) showMessage(friendlyError(error), true);
+  } finally {
+    redeemingScore = false;
+    render();
+  }
+}
+
+async function continueScoreClaim() {
+  const code = pendingScoreClaim();
+  if (!code || !auth.currentUser?.emailVerified || loadingProfile) return false;
+  if (redeemingScore) return true;
+  if (!profile) {
+    openAccount(true);
+    showMessage("Choose a nickname to finish adding your score.");
+    return true;
+  }
+  openScoreClaim(code);
+  await redeemGuestScore(code);
+  return true;
+}
+
 for (const button of openButtons) button.addEventListener("click", () => {
   if ($("menu-toggle").getAttribute("aria-expanded") === "true") $("menu-close").click();
   openAccount();
 });
 editProfileButton.addEventListener("click", () => openAccount(true));
 publicProfileEdit.addEventListener("click", () => openAccount(true));
+$("account-claim-score").addEventListener("click", () => openScoreClaim());
+$("account-claim-back").addEventListener("click", () => {
+  clearPendingScoreClaim(scoreCodeInput.value.trim().toLowerCase());
+  openAccount();
+});
+scoreClaimForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const code = scoreCodeInput.value.trim().toLowerCase();
+  if (!code) return;
+  if (!profile) {
+    queueScoreClaim(code);
+    void continueScoreClaim();
+  } else void redeemGuestScore(code);
+});
 window.addEventListener("hashchange", updatePublicProfileEdit);
 publicProfileLink.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => { passwordInput.value = ""; });
@@ -229,9 +319,10 @@ credentialsForm.addEventListener("submit", event => {
       await sendEmailVerification(user, actionSettings);
       showMessage("Verification email sent.");
     } else {
+      const addingGuestScore = Boolean(pendingScoreClaim());
       await signInWithEmailAndPassword(auth, email, password);
       passwordInput.value = "";
-      dialog.close();
+      if (!addingGuestScore) dialog.close();
     }
   });
 });
@@ -253,6 +344,7 @@ $("account-check").addEventListener("click", () => run(async () => {
   }
   await user.getIdToken(true);
   await loadProfile(user);
+  if (editingProfile || enteringClaimCode) return;
   if (profile?.profileId) publicProfileLink.focus();
   else editProfileButton.focus();
 }));
@@ -271,13 +363,14 @@ profileForm.addEventListener("submit", event => {
     });
     if (version !== profileVersion) return;
     setProfile(savedProfile);
-    dialog.close();
+    if (!await continueScoreClaim()) dialog.close();
     document.dispatchEvent(new CustomEvent("community:profile-saved", {detail: savedProfile}));
   });
 });
 
 signOutButton.addEventListener("click", () => run(async () => {
   await signOut(auth);
+  clearPendingScoreClaim(pendingScoreClaim());
   mode = "sign-in";
   dialog.close();
 }));
@@ -295,6 +388,14 @@ onAuthStateChanged(auth, async user => {
 });
 
 window.COMMUNITY_ACCOUNT = {
+  guestScoreCode,
+  rememberGuestScore,
+  addGuestScore(code) {
+    queueScoreClaim(code);
+    openAccount();
+    if (!auth.currentUser) showMessage("Sign in or create an account to add your score.");
+    else void continueScoreClaim();
+  },
   async playStatsToken(profileId) {
     await auth.authStateReady();
     const user = auth.currentUser;

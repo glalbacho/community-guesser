@@ -9,6 +9,7 @@ import {firebaseConfig} from "../js/firebase-project.js";
 import {onRequest as leaderboardApi} from "../functions/api/leaderboard.js";
 import {onRequest as finisherApi} from "../functions/api/one110.js";
 import {onRequest as publicProfileApi} from "../functions/api/public-profile.js";
+import {onRequest as rankingClaimApi} from "../functions/api/ranking-claim.js";
 import {onRequest as gameApi} from "../functions/api/game.js";
 import {EPISODES, load, setup, start} from "../src/server/engine.js";
 
@@ -156,10 +157,94 @@ test("Existing databases keep guest records and publish verified Account scores 
   assert.equal((await load(db,winningSession)).submitted,1);
 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
-  assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],one110:true,
+  assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
     favoriteEpisode:null,avatar:null,stats:null,owner:false,shareStats:false});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
+});
+
+test("Guest ranking codes are private, recoverable on submit retry and claimed by only one account", async () => {
+  const db = database();
+  await setup(db);
+  const first = await sign();
+  const second = await sign({sub: "account-b"});
+  const {profile: player} = await (await profile(db, first, "Abed")).json();
+  const {profile: other} = await (await profile(db, second, "Troy")).json();
+  const mode = "classic:hard";
+  async function submit(score, claimCode) {
+    const session = crypto.randomUUID();
+    await db.prepare("INSERT INTO cg_sessions (id,mode,state,updated_at) VALUES (?,?,?,?)")
+      .bind(session, mode, JSON.stringify({score, finished:true}), Date.now()).run();
+    const send = code => call(leaderboardApi, db, "leaderboard", {
+      method:"POST", data:{mode, session, name:"Guest player", claimCode:code}
+    });
+    const response = await send(claimCode);
+    assert.equal(response.status, 201);
+    return {send, result:await response.json()};
+  }
+  const claim = (token, code) => call(rankingClaimApi, db, "ranking-claim", {method:"POST", token, data:{code}});
+  const view = async id => (await call(publicProfileApi, db, "public-profile?id="+id)).json();
+
+  const code = crypto.randomUUID();
+  const start = Date.now();
+  const {result, send} = await submit(7, code);
+  assert.ok(result.claimExpiresAt >= start + 24*60*60*1000);
+  assert.ok(result.claimExpiresAt <= Date.now() + 24*60*60*1000);
+  assert.deepEqual(result.entries,[{name:"Guest player",score:7}]);
+  assert.equal((await claim(undefined, code)).status,401);
+  assert.equal((await claim(first, crypto.randomUUID())).status,404);
+  assert.equal((await (await send(code)).json()).claimExpiresAt, result.claimExpiresAt);
+  assert.equal((await (await send(crypto.randomUUID())).json()).claimExpiresAt, undefined);
+  const receipt = await db.prepare("SELECT code_hash FROM cg_ranking_claims").first();
+  assert.match(receipt.code_hash,/^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(result).includes(code),false);
+
+  const outcomes = await Promise.all([claim(first, code), claim(second, code)]);
+  assert.deepEqual(outcomes.map(result=>result.status).sort(),[200,409]);
+  const firstWon = outcomes[0].status === 200;
+  const owner = firstWon ? player : other;
+  assert.equal((await claim(firstWon?first:second, code.toUpperCase())).status,200);
+  const visible = await (await call(leaderboardApi, db, "leaderboard?mode="+mode)).json();
+  assert.deepEqual(visible.entries,[{name:"Guest player",score:7,profileId:owner.profileId}]);
+  assert.deepEqual((await view(owner.profileId)).claimedScores,[]);
+
+  const displacedCode = crypto.randomUUID();
+  await submit(8, displacedCode);
+  for (const score of [9,10,11]) await submit(score);
+  assert.equal((await claim(first, displacedCode)).status,200);
+  const records = await view(player.profileId);
+  assert.deepEqual(records.scores,[]);
+  assert.deepEqual(records.claimedScores,[{mode,score:8}]);
+
+  const expiredCode = crypto.randomUUID();
+  await submit(12, expiredCode);
+  await db.prepare("UPDATE cg_ranking_claims SET expires_at=? WHERE claimed_profile_id IS NULL")
+    .bind(Date.now()-1).run();
+  assert.equal((await claim(first, expiredCode)).status,404);
+});
+
+test("A guest One Life 110 receipt links the existing finisher and awards the profile badge", async () => {
+  const db = database();
+  await setup(db);
+  const token = await sign();
+  const {profile: player} = await (await profile(db, token, "Abed")).json();
+  const session = crypto.randomUUID();
+  const code = crypto.randomUUID();
+  await db.prepare("INSERT INTO cg_sessions (id,mode,state,updated_at) VALUES (?,?,?,?)")
+    .bind(session, "challenge:one110", JSON.stringify({
+      config:{challenge:"one110"},finished:true,score:110,answered:110,seen:EPISODES,
+      history:EPISODES.map(()=>({correct:true}))
+    }),Date.now()).run();
+  const submitted = await call(finisherApi, db, "one110", {method:"POST", data:{session,name:"Guest",claimCode:code}});
+  assert.equal(submitted.status,201);
+  assert.ok((await submitted.json()).claimExpiresAt>Date.now());
+  const claimed = await call(rankingClaimApi, db, "ranking-claim", {method:"POST",token,data:{code}});
+  assert.equal(claimed.status,200);
+  const hall = await (await call(finisherApi, db, "one110")).json();
+  assert.equal(hall.total,1);
+  assert.equal(hall.entries[0].profileId,player.profileId);
+  const visible = await (await call(publicProfileApi, db, "public-profile?id="+player.profileId)).json();
+  assert.equal(visible.one110,true);
 });
 
 test("Optional profile choices validate, persist through a rename and can be cleared", async () => {

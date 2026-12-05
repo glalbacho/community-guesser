@@ -108,6 +108,8 @@
   const boardReopen=$("leaderboard-reopen"),retryGame=$("retry-game");
   const boardModalTitle=$("leaderboard-modal-title"),boardModalEyebrow=$("leaderboard-modal-eyebrow");
   const boardModalDescription=$("leaderboard-modal-description");
+  const guestReceipt=$("leaderboard-guest-receipt"), guestClaimCode=$("leaderboard-claim-code");
+  const guestClaimButton=$("leaderboard-link-account"), copyClaimCode=$("leaderboard-copy-code");
   const one110Hall=$("one110-hall"),one110HallStatus=$("one110-hall-status");
   const one110HallList=$("one110-hall-list"),one110HallMore=$("one110-hall-more");
   const one110Claim=$("one110-claim");
@@ -418,6 +420,7 @@
     boardModalPreviousFocus=document.activeElement;
     boardModalScore.textContent=one110?"110 / 110 episodes":scoreDescription(boardScore);
     boardModalError.textContent="";
+    guestReceipt.hidden=true;
     boardForm.hidden=false;
     boardModal.hidden=false;
     boardName.focus();
@@ -427,11 +430,27 @@
   boardModalClose.addEventListener("click",closeBoardModal);
   boardModalLater.addEventListener("click",closeBoardModal);
   boardModalBackdrop.addEventListener("click",closeBoardModal);
+  guestClaimButton.addEventListener("click",()=>{
+    const code=guestClaimCode.value;
+    closeBoardModal();
+    window.COMMUNITY_ACCOUNT?.addGuestScore(code);
+  });
+  copyClaimCode.addEventListener("click",async()=>{
+    const status=$("leaderboard-code-status");
+    try {
+      await navigator.clipboard.writeText(guestClaimCode.value);
+      status.textContent="Code copied.";
+    }catch(_){
+      guestClaimCode.select();
+      status.textContent="Copy the selected code to save it.";
+    }
+  });
   document.addEventListener("keydown",event=>{
     if(boardModal.hidden)return;
     if(event.key==="Escape"){event.preventDefault();closeBoardModal();return;}
     if(event.key!=="Tab")return;
-    const items=[boardModalClose,boardName,boardSubmit,boardModalLater].filter(el=>!el.disabled);
+    const controls=guestReceipt.hidden?[boardName,boardSubmit,boardModalLater]:[guestClaimButton,guestClaimCode,copyClaimCode];
+    const items=[boardModalClose,...controls].filter(el=>!el.disabled);
     const i=items.indexOf(document.activeElement);
     if(event.shiftKey&&i<=0){event.preventDefault();items.at(-1).focus();}
     else if(!event.shiftKey&&i===items.length-1){event.preventDefault();items[0].focus();}
@@ -532,18 +551,28 @@
     const isOne110=mode==="challenge:one110";
     const headers={"Content-Type":"application/json"};
     if(token)headers.Authorization="Bearer "+token;
+    const claimCode=token?undefined:window.COMMUNITY_ACCOUNT?.guestScoreCode(session);
     const response=await fetch(isOne110?"/api/one110":"/api/leaderboard",{
-      method:"POST",headers,body:JSON.stringify({mode,name,session})
+      method:"POST",headers,body:JSON.stringify({mode,name,session,claimCode})
     });
     const result=await response.json();
+    const claimAvailable=claimCode&&result.claimExpiresAt>Date.now();
+    if(claimAvailable)window.COMMUNITY_ACCOUNT.rememberGuestScore(claimCode,result.claimExpiresAt);
     if(requestVersion!==boardRequest)return;
     if(!result.submitted&&(!response.ok||!result.accepted))
       throw new Error(result.error||"Could not submit your score. Please retry.");
     boardAlreadySubmitted=true;
     boardReopen.hidden=true;
     one110Claim.hidden=true;
-    closeBoardModal();
     boardForm.hidden=true;
+    if(claimAvailable&&!boardModal.hidden){
+      boardModalTitle.textContent=isOne110?"110 Club entry saved":"Score saved";
+      boardModalDescription.textContent="Add this result to your profile now or use the code on another device.";
+      guestClaimCode.value=claimCode;
+      $("leaderboard-code-status").textContent="";
+      guestReceipt.hidden=false;
+      guestClaimButton.focus();
+    }else closeBoardModal();
     if(isOne110){
       one110HallStatus.textContent="You're now in the 110 Club. Congratulations!";
       loadOne110Hall({reset:true});
@@ -1376,17 +1405,24 @@
       $("public-profile-accuracy").textContent=Math.round(100*stats.correct/stats.attempts)+"%";
     }
 
-    for(const row of data.scores){
+    showProfileScores(profileScores,data.scores);
+    profileRecords.hidden=!profileScores.children.length;
+    const personalScores=$("public-profile-personal-scores");
+    showProfileScores(personalScores,data.claimedScores||[]);
+    $("public-profile-personal").hidden=!personalScores.children.length;
+    $("public-profile-content").hidden=false;
+  }
+  function showProfileScores(list,rows){
+    list.replaceChildren();
+    for(const row of rows){
       const label=rankedModeName(row.mode);
       if(!label)continue;
       const item=document.createElement("li"),name=document.createElement("span"),points=document.createElement("strong");
       name.textContent=row.mode.startsWith("classic:")?"Classic · "+label:label;
       points.textContent=row.score+" pts";
       item.append(name,points);
-      profileScores.appendChild(item);
+      list.appendChild(item);
     }
-    profileRecords.hidden=!profileScores.children.length;
-    $("public-profile-content").hidden=false;
   }
   async function loadPublicProfile(id){
     const version=++profileFetchVersion;
@@ -1417,6 +1453,7 @@
   }
   document.addEventListener("community:profile-saved",refreshViewedProfile);
   document.addEventListener("community:profile-access",refreshViewedProfile);
+  document.addEventListener("community:ranking-claimed",refreshViewedProfile);
   // Hash routes survive reloads and work on static Cloudflare/GitHub hosting.
   // Examples: #/daily, #/episodeTimeline, #/classic/hard, #/options.
   function gameRoute() {

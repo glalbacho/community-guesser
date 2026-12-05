@@ -360,6 +360,12 @@ button,select,input{font-family:inherit}
 .leaderboard-modal-error{min-height:18px;color:#ffb0b0;font-size:12px;line-height:1.4;margin:8px 0 3px}
 .leaderboard-modal .leaderboard-note{margin:4px 0 8px}
 .leaderboard-modal-later{background:transparent;color:#c9d4e5;display:block;margin:8px auto 0;border:0;text-decoration:underline;text-underline-offset:4px;font-size:13px;cursor:pointer;padding:8px 13px}
+.leaderboard-guest-receipt{text-align:left}
+.leaderboard-guest-receipt>.primary-action{width:100%;margin:4px 0 16px}
+.leaderboard-guest-receipt label{display:block;color:#d9e3f2;font-size:13px;margin:0 0 6px}
+.leaderboard-claim-code-row{display:flex;flex-wrap:wrap;gap:8px}
+.leaderboard-claim-code-row input{min-width:0;flex:1 1 235px;padding:10px;border:1px solid #6c819f;border-radius:8px;background:#151d2a;color:#fff;font:13px ui-monospace,monospace}
+.leaderboard-guest-receipt p:empty{display:none}
 @media(max-width:480px){.leaderboard-modal-dialog{padding:27px 18px 20px;border-radius:16px}}
 @media(prefers-reduced-motion:reduce){.leaderboard-modal-dialog{animation:none}}
 
