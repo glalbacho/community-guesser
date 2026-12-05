@@ -59,3 +59,17 @@
 .ranking-profile-link{color:#c8deff;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 .ranking-profile-link:hover{color:#fff}
 @media(max-width:1160px){.public-profile .highscores-back{margin-inline-start:52px}}
+
+/* Public player directory */
+.players-card{max-width:760px;margin:20px auto 0;padding:clamp(16px,4vw,30px);border:1px solid #455b65;border-radius:20px;background:#212831}
+.players-card label{display:block;color:#d2dde8;font-size:14px;font-weight:700;margin-bottom:8px}
+.players-search-controls{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.players-search-controls input{flex:1;min-width:0;width:100%;padding:12px;border:1px solid #526776;border-radius:10px;background:#283440;color:#fff;font:inherit}
+.players-search-controls input:focus-visible,.players-search-results a:focus-visible{outline:2px solid #afdccb;outline-offset:3px}
+.players-search-results{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:8px}
+.players-search-results a{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #455b65;border-radius:12px;background:#283440;color:#e5edf5;text-decoration:none}
+.players-search-results a:hover{border-color:#afdccb;background:#32434b}
+.players-search-results .public-profile-avatar{width:44px;font-size:16px;border-radius:10px;flex-shrink:0}
+.players-result-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
+.players-result-arrow{color:#afdccb}
+.profile-back-links{display:flex;flex-wrap:wrap;gap:12px}
