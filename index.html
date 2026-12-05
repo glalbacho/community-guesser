@@ -494,15 +494,46 @@
       <a class="highscores-back" href="#/highscores">← Hall of Fame</a>
       <div class="public-profile-card">
         <div class="public-profile-header">
-          <h2 id="public-profile-title" tabindex="-1">Player profile</h2>
+          <div class="public-profile-identity">
+            <div class="public-profile-avatar" id="public-profile-avatar" aria-hidden="true">CG</div>
+            <div>
+              <p class="public-profile-school">Greendale Community College</p>
+              <h2 id="public-profile-title" tabindex="-1">Player profile</h2>
+            </div>
+          </div>
           <button type="button" class="mp-button secondary" id="public-profile-edit" aria-haspopup="dialog" hidden>Edit profile</button>
         </div>
-        <p id="public-profile-status" role="status"></p>
-        <p id="public-profile-one110" class="public-profile-one110" hidden>🏆 110 Club · Completed all 110 episodes</p>
-        <section id="public-profile-records" aria-labelledby="public-profile-records-title" hidden>
-          <h3 id="public-profile-records-title">Current Top 3 records</h3>
-          <ul id="public-profile-scores" class="leaderboard-list"></ul>
-        </section>
+        <p id="public-profile-status" class="public-profile-status" role="status"></p>
+        <div class="public-profile-content" id="public-profile-content" hidden>
+          <ul class="public-profile-badges" aria-label="Profile badges">
+            <li class="public-profile-badge"><span aria-hidden="true">✦</span> Human Being</li>
+            <li class="public-profile-badge public-profile-one110" id="public-profile-one110" hidden><span aria-hidden="true">🏆</span> 110 Club</li>
+          </ul>
+          <div class="public-profile-episodes" id="public-profile-episodes" hidden>
+            <section class="public-profile-episode" id="public-profile-favorite" aria-labelledby="public-profile-favorite-label" hidden>
+              <h3 id="public-profile-favorite-label">Favorite episode</h3>
+              <p><span id="public-profile-favorite-id" class="public-profile-episode-id"></span> <strong id="public-profile-favorite-title"></strong></p>
+            </section>
+            <section class="public-profile-episode public-profile-nemesis" id="public-profile-nemesis" aria-labelledby="public-profile-nemesis-label" hidden>
+              <h3 id="public-profile-nemesis-label">Nemesis episode</h3>
+              <p><span id="public-profile-nemesis-id" class="public-profile-episode-id"></span> <strong id="public-profile-nemesis-title"></strong></p>
+              <p id="public-profile-nemesis-misses" class="public-profile-note"></p>
+            </section>
+          </div>
+          <section id="public-profile-stats" class="public-profile-section" aria-labelledby="public-profile-stats-title" hidden>
+            <h3 id="public-profile-stats-title">Solo episode guesses</h3>
+            <p id="public-profile-stats-note" class="public-profile-note"></p>
+            <dl class="public-profile-stats" id="public-profile-stats-values" hidden>
+              <div><dt>Guesses</dt><dd id="public-profile-attempts"></dd></div>
+              <div><dt>Correct</dt><dd id="public-profile-correct"></dd></div>
+              <div><dt>Accuracy</dt><dd id="public-profile-accuracy"></dd></div>
+            </dl>
+          </section>
+          <section id="public-profile-records" class="public-profile-section" aria-labelledby="public-profile-records-title" hidden>
+            <h3 id="public-profile-records-title">Current Top 3 records</h3>
+            <ul id="public-profile-scores" class="public-profile-scores"></ul>
+          </section>
+        </div>
       </div>
     </section>
     <section id="meme-view" class="meme-view" aria-label="Make it a Meme studio" hidden>
@@ -569,13 +600,16 @@
     </div>
     <form id="account-profile" hidden>
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
-      <button class="primary-action" type="submit">Save nickname</button>
+      <label>Avatar<select name="avatar"><option value="">My initials</option></select></label>
+      <label>Favorite episode<select name="favoriteEpisode"><option value="">Choose an episode (optional)</option></select></label>
+      <label class="account-stat-sharing"><input type="checkbox" name="shareStats"> Show solo guess stats and my nemesis episode on my public profile</label>
+      <button class="primary-action" type="submit">Save profile</button>
     </form>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID and nickname in Cloudflare D1. Other players can see your nickname in lobbies, your public profile and scores you place on a leaderboard while signed in.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices and solo episode guess totals in Cloudflare D1. Your nickname, avatar, favorite episode and leaderboard records are public. Other players can see your guess stats when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>
