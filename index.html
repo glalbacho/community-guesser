@@ -49,6 +49,7 @@
       </nav>
       <button type="button" id="open-multiplayer" class="sidebar-options" aria-controls="multiplayer-view">Multiplayer</button>
       <button type="button" id="show-all-highscores" class="sidebar-options highscores-nav">🏆 &nbsp; All High Scores</button>
+      <button type="button" id="open-players" class="sidebar-options" aria-controls="players-view">Find Players</button>
       <button type="button" id="open-meme" class="sidebar-options" aria-controls="meme-view">✦ &nbsp; Make it a Meme</button>
       <button type="button" id="open-options" class="sidebar-options" aria-controls="options-view">⚙ &nbsp; Options</button>
       <button type="button" class="sidebar-options" data-open-account aria-haspopup="dialog">Account</button>
@@ -499,8 +500,25 @@
       <div id="highscores-groups" class="highscores-groups"></div>
       <button type="button" id="highscores-refresh" class="highscores-refresh">Refresh rankings</button>
     </section>
+    <section id="players-view" class="highscores-view players-view" aria-labelledby="players-title" hidden>
+      <div class="highscores-view-top">
+        <button type="button" id="players-back" class="highscores-back">← Back to game</button>
+        <h2 id="players-title">Find Players</h2>
+      </div>
+      <div class="players-card">
+        <form id="players-search-form" role="search">
+          <label for="players-search-input">Search by nickname</label>
+          <div class="players-search-controls">
+            <input id="players-search-input" type="search" placeholder="Enter a player name…" minlength="2" maxlength="64" autocomplete="off" required>
+            <button type="submit" class="mp-button">Search</button>
+          </div>
+        </form>
+        <p id="players-search-status" class="public-profile-note" role="status">Enter at least 2 characters to find a player.</p>
+        <ul id="players-search-results" class="players-search-results" aria-label="Matching players"></ul>
+      </div>
+    </section>
     <section id="profile-view" class="highscores-view public-profile" aria-label="Profile" hidden>
-      <a class="highscores-back" href="#/highscores">← Hall of Fame</a>
+      <div class="profile-back-links"><a class="highscores-back" href="#/highscores">← Hall of Fame</a><a class="highscores-back" id="profile-find-players" href="#/players">Find Players</a></div>
       <div class="public-profile-card">
         <div class="public-profile-header" id="public-profile-header" hidden>
           <div class="public-profile-identity">
