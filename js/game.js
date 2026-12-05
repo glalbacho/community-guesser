@@ -49,6 +49,7 @@
   const highscoresBack = $("highscores-back"), highscoresRefresh = $("highscores-refresh");
   const featuredOne110Status = $("highscores-one110-status"), featuredOne110Finishers = $("highscores-one110-finishers");
   const profileView=$("profile-view"), profileTitle=$("public-profile-title"), profileStatus=$("public-profile-status");
+  const profileHeader=$("public-profile-header");
   const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
   let profileFetchVersion=0;
   const gameView = document.querySelector("main.game");
@@ -1389,12 +1390,8 @@
   }
   async function loadPublicProfile(id){
     const version=++profileFetchVersion;
-    profileTitle.textContent="Player profile";
+    profileHeader.hidden=true;
     profileStatus.textContent="Loading profile…";
-    const avatar=$("public-profile-avatar");
-    avatar.textContent="CG";
-    avatar.dataset.character="";
-    avatar.title="";
     $("public-profile-content").hidden=true;
     profileScores.replaceChildren();
     try{
@@ -1406,6 +1403,7 @@
       if(version!==profileFetchVersion||activeView!=="profile")return;
       if(!response.ok)throw new Error(data.error||"Profile unavailable.");
       showPublicProfile(data);
+      profileHeader.hidden=false;
       profileStatus.textContent="";
     }catch(error){
       if(version===profileFetchVersion&&activeView==="profile")
