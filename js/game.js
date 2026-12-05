@@ -52,6 +52,7 @@
   const profileHeader=$("public-profile-header");
   const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
   let profileFetchVersion=0;
+  const playersView=$("players-view");
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
   const multiplayerView=$("multiplayer-view"),multiplayerOpen=$("open-multiplayer");
@@ -1481,7 +1482,9 @@
   }
   function navigateTo(view, profileId="") {
     if(view==="game"&&!hasBooted)resetGame();
+    if(view!=="players")cancelPlayerSearch();
     activeView=view;
+    if(playersView)playersView.hidden=view!=="players";
     gameView.hidden=view!=="game";
     highscoresView.hidden=view!=="highscores";
     profileView.hidden=view!=="profile";
@@ -1498,6 +1501,7 @@
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
     if(view==="profile")loadPublicProfile(profileId);
+    if(view==="players")searchPlayers();
     if(view==="meme")window.dispatchEvent(new Event("community:meme-open"));
   }
   function restoreRoute() {
@@ -1508,7 +1512,7 @@
       navigateTo("profile",parts[1]||"");
       return;
     }
-    if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"){
+    if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"||name==="players"){
       if(name==="meme"&&!hasBooted)resetGame();
       navigateTo(name);
       return;
@@ -1533,11 +1537,77 @@
     highscoresFetchVersion++;
     gameView.hidden=false;highscoresView.hidden=true;optionsView.hidden=true;memeView.hidden=true;
     profileView.hidden=true;
+    if(playersView)playersView.hidden=true;
+    cancelPlayerSearch();
     if(multiplayerView)multiplayerView.hidden=true;
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:false,code:""}}));
   }
   if(typeof window.addEventListener==="function")
     window.addEventListener("popstate",restoreRoute);
+  // Search only public profiles. Invalidate outdated responses when typing or navigating.
+  let playersSearchVersion=0,playersSearchTimer;
+  const playersInput=$("players-search-input"),playersStatus=$("players-search-status"),playersResults=$("players-search-results");
+  function cancelPlayerSearch(){
+    clearTimeout(playersSearchTimer);
+    playersSearchVersion++;
+  }
+  async function searchPlayers(){
+    cancelPlayerSearch();
+    if(!playersInput||activeView!=="players")return;
+    const version=playersSearchVersion;
+    const query=playersInput.value.trim();
+    playersResults.replaceChildren();
+    if(query.length<2){
+      playersStatus.textContent="Enter at least 2 characters to find a player.";
+      return;
+    }
+    playersStatus.textContent="Searching…";
+    try{
+      const response=await fetch("/api/player-search?q="+encodeURIComponent(query),{cache:"no-store"});
+      const data=await response.json();
+      if(version!==playersSearchVersion||activeView!=="players")return;
+      if(!response.ok)throw new Error(data.error||"Player search unavailable.");
+      for(const player of data.players){
+        const li=document.createElement("li"),link=document.createElement("a");
+        link.href="#/profile/"+encodeURIComponent(player.profileId);
+        link.addEventListener("click",event=>{
+          if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+          event.preventDefault();
+          navigateTo("profile",player.profileId);
+        });
+        const avatar=document.createElement("span");
+        avatar.className="public-profile-avatar";
+        avatar.setAttribute("aria-hidden","true");
+        avatar.dataset.character=player.avatar?.id||"";
+        avatar.textContent=player.avatar?.initials||player.nickname.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toLocaleUpperCase();
+        const name=document.createElement("span");name.className="players-result-name";name.textContent=player.nickname;
+        const arrow=document.createElement("span");arrow.className="players-result-arrow";arrow.textContent="›";arrow.setAttribute("aria-hidden","true");
+        link.append(avatar,name,arrow);li.appendChild(link);playersResults.appendChild(li);
+      }
+      playersStatus.textContent=data.players.length===0?"No matching players found."
+        :data.more?"Showing the first 25 matches. Try a more specific name."
+        :data.players.length+" "+(data.players.length===1?"player":"players")+" found.";
+    }catch(error){
+      if(version===playersSearchVersion&&activeView==="players")playersStatus.textContent=error.message||"Player search unavailable.";
+    }
+  }
+  playersInput?.addEventListener("input",()=>{
+    cancelPlayerSearch();
+    playersResults.replaceChildren();
+    if(playersInput.value.trim().length<2){
+      playersStatus.textContent="Enter at least 2 characters to find a player.";
+      return;
+    }
+    playersStatus.textContent="Searching…";
+    playersSearchTimer=setTimeout(searchPlayers,450);
+  });
+  $("players-search-form")?.addEventListener("submit",event=>{event.preventDefault();searchPlayers();});
+  $("open-players")?.addEventListener("click",()=>{navigateTo("players");playersInput?.focus();});
+  $("players-back")?.addEventListener("click",()=>navigateTo("game"));
+  $("profile-find-players")?.addEventListener("click",event=>{
+    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();navigateTo("players");
+  });
   function toggleHighscores(open) { navigateTo(open?"highscores":"game"); }
   highscoresOpen.addEventListener("click",()=>toggleHighscores(true));
   highscoresBack.addEventListener("click",()=>toggleHighscores(false));
