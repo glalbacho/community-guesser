@@ -4,6 +4,7 @@ import {
   sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut
 } from "@firebase/auth";
 import {firebaseConfig} from "./firebase-project.js";
+import {profileAvatars} from "./profile-options.js";
 
 const auth = getAuth(initializeApp(firebaseConfig));
 const $ = id => document.getElementById(id);
@@ -13,6 +14,9 @@ const profileForm = $("account-profile");
 const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
+const favoriteEpisodeInput = profileForm.elements.favoriteEpisode;
+const avatarInput = profileForm.elements.avatar;
+const shareStatsInput = profileForm.elements.shareStats;
 const publicProfileLink = $("account-public-profile");
 const accountMenuActions = $("account-menu-actions");
 const editProfileButton = $("account-edit-profile");
@@ -25,6 +29,20 @@ const busyButtons = [
   $("account-submit"), $("account-change-mode"), $("account-reset"),
   $("account-check"), $("account-resend"), profileForm.querySelector("button"), signOutButton
 ];
+for (const [id, avatar] of Object.entries(profileAvatars)) {
+  avatarInput.add(new Option(`${avatar.name} · ${avatar.initials}`, id));
+}
+const seasons = new Map();
+for (const episode of window.COMMUNITY_EPISODES || []) {
+  const season = Number(episode.id.slice(1, 3));
+  if (!seasons.has(season)) {
+    const group = document.createElement("optgroup");
+    group.label = "Season " + season;
+    seasons.set(season, group);
+    favoriteEpisodeInput.append(group);
+  }
+  seasons.get(season).append(new Option(`${episode.title} · ${episode.id}`, episode.id));
+}
 let mode = "sign-in";
 let profile = null;
 let profileVersion = 0;
@@ -109,6 +127,7 @@ function updatePublicProfileEdit() {
 
 function setProfile(nextProfile) {
   const previousNickname = profile?.nickname || "";
+  const previousProfileId = profile?.profileId;
   profile = nextProfile;
   const nickname = profile?.nickname || "";
   nicknameInput.value = nickname;
@@ -118,6 +137,8 @@ function setProfile(nextProfile) {
   render();
   if (nickname !== previousNickname)
     document.dispatchEvent(new CustomEvent("community:account-profile", {detail: {nickname}}));
+  if (previousProfileId !== profile?.profileId)
+    document.dispatchEvent(new CustomEvent("community:profile-access", {detail: {previousProfileId, profileId: profile?.profileId}}));
 }
 
 function setMode(nextMode) {
@@ -132,7 +153,12 @@ function openAccount(edit = false) {
   if (edit && (!auth.currentUser?.emailVerified || loadingProfile)) return;
   editingProfile = edit;
   showMessage();
-  if (edit) nicknameInput.value = profile?.nickname || "";
+  if (edit) {
+    nicknameInput.value = profile?.nickname || "";
+    favoriteEpisodeInput.value = profile?.favoriteEpisode || "";
+    avatarInput.value = profile?.avatar || "";
+    shareStatsInput.checked = profile?.shareStats === true;
+  }
   render();
   if (!dialog.open) dialog.showModal();
   if (!auth.currentUser) emailInput.focus();
@@ -140,15 +166,15 @@ function openAccount(edit = false) {
   else if (profile?.profileId) publicProfileLink.focus();
 }
 
-async function requestProfile(user, nickname) {
-  const writing = nickname !== undefined;
+async function requestProfile(user, changes) {
+  const writing = changes !== undefined;
   const headers = {Authorization: "Bearer " + await user.getIdToken()};
   if (writing) headers["Content-Type"] = "application/json";
   const response = await fetch("/api/profile", {
     method: writing ? "PUT" : "GET",
     headers,
     cache: "no-store",
-    ...(writing ? {body: JSON.stringify({nickname})} : {})
+    ...(writing ? {body: JSON.stringify(changes)} : {})
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not load your profile. Please retry.");
@@ -237,7 +263,12 @@ profileForm.addEventListener("submit", event => {
     const user = auth.currentUser;
     if (!user?.emailVerified) return;
     const version = ++profileVersion;
-    const savedProfile = await requestProfile(user, nicknameInput.value);
+    const savedProfile = await requestProfile(user, {
+      nickname: nicknameInput.value,
+      favoriteEpisode: favoriteEpisodeInput.value || null,
+      avatar: avatarInput.value || null,
+      shareStats: shareStatsInput.checked
+    });
     if (version !== profileVersion) return;
     setProfile(savedProfile);
     dialog.close();
@@ -264,6 +295,13 @@ onAuthStateChanged(auth, async user => {
 });
 
 window.COMMUNITY_ACCOUNT = {
+  async playStatsToken(profileId) {
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    if (!user?.emailVerified || (profileId && profile?.profileId !== profileId)) return null;
+    const token = await user.getIdToken();
+    return auth.currentUser === user ? token : null;
+  },
   async lobbyToken() {
     const user = auth.currentUser;
     return user?.emailVerified && profile ? user.getIdToken() : null;

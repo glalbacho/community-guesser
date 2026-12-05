@@ -1,7 +1,9 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
+import {recordProfileGuess, setupProfileStats} from "./profile-stats.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
 const EPISODE_SET = new Set(EPISODES);
+export const isEpisode = value => EPISODE_SET.has(value);
 const END_TAG_START = {
   // Season 1 (pilot excluded)
   S01E02:410, S01E03:413, S01E04:413, S01E05:414, S01E06:413, S01E07:412, S01E08:411, S01E09:412, S01E10:414, S01E11:411, S01E12:411, S01E13:409, S01E14:399, S01E15:408, S01E16:410, S01E17:413, S01E18:406, S01E19:414, S01E20:400, S01E21:411, S01E22:410, S01E23:401, S01E24:412, S01E25:414,
@@ -200,9 +202,15 @@ export async function load(db,id) {
   if(!row)return null;
   return {...row, state:JSON.parse(row.state)};
 }
-export async function persist(db,row) {
-  const changed=await db.prepare("UPDATE cg_sessions SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?")
-    .bind(JSON.stringify(row.state),now(),row.id,row.version).run();
+export async function persist(db,row,profileGuess) {
+  const update=db.prepare("UPDATE cg_sessions SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?")
+    .bind(JSON.stringify(row.state),now(),row.id,row.version);
+  let changed;
+  if(profileGuess){
+    const {accountId,episode,correct}=profileGuess;
+    await setupProfileStats(db);
+    [changed]=await db.batch([update,recordProfileGuess(db,accountId,episode,correct)]);
+  }else changed=await update.run();
   if(changed.meta?.changes!==1)return false;
   row.version++;
   return true;
@@ -384,7 +392,7 @@ export async function start(db,settings,resumeId,previousSessionId) {
   }
   return {...publicState(s),submitted:false};
 }
-export async function action(db,payload) {
+export async function action(db,payload,accountId=null) {
   if(!payload||typeof payload!=="object")return json({error:"Invalid request."},400);
   if(payload.action==="start"){
     let result;
@@ -477,7 +485,9 @@ export async function action(db,payload) {
     await makeRound(db,s);
     autoAdvanced=true;
   }
-  if(!await persist(db,row))return json({error:"Please retry."},409);
+  const profileGuess=accountId && completedEpisode && c.challenge!=="daily" && !ordering(c)
+    ?{accountId,episode:completedEpisode,correct}:null;
+  if(!await persist(db,row,profileGuess))return json({error:"Please retry."},409);
   return json({...publicState(s),correct,answer:completedEpisode,autoAdvanced,
     ...(s.current.timeline?{timelineSolution:timelineSolution(s)}:{})});
 }

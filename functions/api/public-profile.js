@@ -1,7 +1,9 @@
-import {isPublicProfileId, setupProfiles} from "../../src/server/accounts.js";
+import {AccountError, isPublicProfileId, setupProfiles, verifiedAccountId} from "../../src/server/accounts.js";
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
+import {readProfileStats} from "../../src/server/profile-stats.js";
+import {profileAvatars} from "../../js/profile-options.js";
 
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
@@ -12,13 +14,24 @@ export async function onRequest({request, env}) {
     const limit = await rateLimit(env.DB, request, "public-profile", 100, 300, env.DB);
     if (limit) return limit;
     await setupProfiles(env.DB);
-    const profile = await env.DB.prepare("SELECT nickname FROM cg_profiles WHERE public_id=?").bind(id).first();
+    const profile = await env.DB.prepare(`SELECT account_id,nickname,favorite_episode,avatar,share_stats
+      FROM cg_profiles WHERE public_id=?`).bind(id).first();
     if (!profile) return json({error: "Profile not found."}, 404);
     await setupFinishers(env.DB);
     const records = await env.DB.prepare(`SELECT mode, MAX(score) AS score FROM cg_leaderboard
       WHERE profile_id=? GROUP BY mode ORDER BY mode`).bind(id).all();
     const finisher = await env.DB.prepare("SELECT 1 AS completed FROM cg_one110_finishers WHERE profile_id=? LIMIT 1").bind(id).first();
-    return json({nickname: profile.nickname, scores: records.results, one110: Boolean(finisher)});
+    let owner = false;
+    if (request.headers.has("Authorization")) {
+      try { owner = await verifiedAccountId(request) === profile.account_id; }
+      catch (error) { if (!(error instanceof AccountError)) throw error; }
+    }
+    const shareStats = profile.share_stats === "1";
+    const stats = owner || shareStats ? await readProfileStats(env.DB, profile.account_id) : null;
+    const avatar = Object.hasOwn(profileAvatars, profile.avatar)
+      ? {id: profile.avatar, ...profileAvatars[profile.avatar]} : null;
+    return json({nickname: profile.nickname, scores: records.results, one110: Boolean(finisher),
+      favoriteEpisode: profile.favorite_episode, avatar, stats, owner, shareStats});
   } catch (error) {
     console.error("Public profile API failed", error);
     return json({error: "Profiles are temporarily unavailable."}, 503);

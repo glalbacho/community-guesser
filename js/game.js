@@ -324,15 +324,25 @@
       seasons:customSeasons.slice(),format:customFormat,features:{...customFeatures,noEndTags:customNoEndTags}};
   }
   async function requestGame(action, details={}) {
+    const body=JSON.stringify({action,session:sessionId,...details});
+    const headers={"content-type":"application/json"};
+    if(action==="guess"&&challenge!=="daily"&&challenge!=="communityle"&&!isTimeline()){
+      const token=await playStatsToken();
+      if(token)headers.Authorization="Bearer "+token;
+    }
     const response=await fetch("/api/game",{
-      method:"POST",headers:{"content-type":"application/json"},
-      cache:"no-store",body:JSON.stringify({action,session:sessionId,...details})
+      method:"POST",headers,
+      cache:"no-store",body
     });
     let value;
     try { value=await response.json(); }
     catch(_) { throw new Error("Secure game API not available. This site must be deployed on Cloudflare Pages with Functions enabled."); }
     if(!response.ok)throw new Error(value.error||"The game server is unavailable.");
     return value;
+  }
+  async function playStatsToken(profileId){
+    try{return await window.COMMUNITY_ACCOUNT?.playStatsToken(profileId);}
+    catch(_){return null;}
   }
   function showServerFailure(error) {
     feedback.textContent=error?.message||"The game server is unavailable.";
@@ -1328,41 +1338,87 @@
       highscoresStatus.textContent="Website rankings are temporarily unavailable.";
     }
   }
+  function showProfileEpisode(kind,id){
+    const episode=byId[id];
+    $("public-profile-"+kind).hidden=!episode;
+    if(episode){
+      $("public-profile-"+kind+"-id").textContent=episode.id;
+      $("public-profile-"+kind+"-title").textContent=episode.title;
+    }
+    return Boolean(episode);
+  }
+  function showPublicProfile(data){
+    profileTitle.textContent=data.nickname;
+    const avatar=$("public-profile-avatar");
+    const initials=data.nickname.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("");
+    avatar.textContent=data.avatar?.initials || initials.toLocaleUpperCase();
+    avatar.dataset.character=data.avatar?.id || "";
+    avatar.title=data.avatar?.name || "";
+    profileOne110.hidden=!data.one110;
+
+    const {stats}=data;
+    const hasFavorite=showProfileEpisode("favorite",data.favoriteEpisode);
+    const hasNemesis=showProfileEpisode("nemesis",stats?.nemesis?.episode);
+    $("public-profile-episodes").hidden=!hasFavorite&&!hasNemesis;
+    if(hasNemesis){
+      const {missed,attempts}=stats.nemesis;
+      $("public-profile-nemesis-misses").textContent=`Missed ${missed.toLocaleString()} of ${attempts.toLocaleString()} times`;
+    }
+    $("public-profile-stats").hidden=!stats?.attempts&&!data.owner;
+    $("public-profile-stats-values").hidden=!stats?.attempts;
+    $("public-profile-stats-note").textContent=!stats?.attempts
+      ? "Play a solo episode-guessing game to see your stats here."
+      : data.owner&&!data.shareStats ? "Only you can see these stats." : "";
+    if(stats?.attempts){
+      $("public-profile-attempts").textContent=stats.attempts.toLocaleString();
+      $("public-profile-correct").textContent=stats.correct.toLocaleString();
+      $("public-profile-accuracy").textContent=Math.round(100*stats.correct/stats.attempts)+"%";
+    }
+
+    for(const row of data.scores){
+      const label=rankedModeName(row.mode);
+      if(!label)continue;
+      const item=document.createElement("li"),name=document.createElement("span"),points=document.createElement("strong");
+      name.textContent=row.mode.startsWith("classic:")?"Classic · "+label:label;
+      points.textContent=row.score+" pts";
+      item.append(name,points);
+      profileScores.appendChild(item);
+    }
+    profileRecords.hidden=!profileScores.children.length;
+    $("public-profile-content").hidden=false;
+  }
   async function loadPublicProfile(id){
     const version=++profileFetchVersion;
     profileTitle.textContent="Player profile";
     profileStatus.textContent="Loading profile…";
-    profileOne110.hidden=true;
-    profileRecords.hidden=true;
+    const avatar=$("public-profile-avatar");
+    avatar.textContent="CG";
+    avatar.dataset.character="";
+    avatar.title="";
+    $("public-profile-content").hidden=true;
     profileScores.replaceChildren();
     try{
-      const response=await fetch("/api/public-profile?id="+encodeURIComponent(id),{cache:"no-store"});
+      const token=await playStatsToken(id);
+      if(version!==profileFetchVersion||activeView!=="profile")return;
+      const headers=token?{Authorization:"Bearer "+token}:{};
+      const response=await fetch("/api/public-profile?id="+encodeURIComponent(id),{cache:"no-store",headers});
       const data=await response.json();
       if(version!==profileFetchVersion||activeView!=="profile")return;
       if(!response.ok)throw new Error(data.error||"Profile unavailable.");
-      profileTitle.textContent=data.nickname;
-      profileOne110.hidden=!data.one110;
-      for(const row of data.scores){
-        const label=rankedModeName(row.mode);
-        if(!label)continue;
-        const item=document.createElement("li"),name=document.createElement("span"),score=document.createElement("strong");
-        name.textContent=label;
-        score.textContent=row.score+" pts";
-        score.className="leaderboard-points";
-        item.append(name,score);
-        profileScores.appendChild(item);
-      }
-      profileRecords.hidden=!profileScores.children.length;
-      profileStatus.textContent=profileRecords.hidden&&!data.one110?"No leaderboard records yet.":"";
+      showPublicProfile(data);
+      profileStatus.textContent="";
     }catch(error){
       if(version===profileFetchVersion&&activeView==="profile")
         profileStatus.textContent=error.message||"Profile unavailable.";
     }
   }
-  document.addEventListener("community:profile-saved",event=>{
-    const {profileId,nickname}=event.detail;
-    if(activeView==="profile"&&window.location.hash==="#/profile/"+profileId)profileTitle.textContent=nickname;
-  });
+  function refreshViewedProfile(event){
+    if(activeView!=="profile")return;
+    const id=window.location.hash.slice("#/profile/".length);
+    if(id===event.detail.profileId||id===event.detail.previousProfileId)loadPublicProfile(id);
+  }
+  document.addEventListener("community:profile-saved",refreshViewedProfile);
+  document.addEventListener("community:profile-access",refreshViewedProfile);
   // Hash routes survive reloads and work on static Cloudflare/GitHub hosting.
   // Examples: #/daily, #/episodeTimeline, #/classic/hard, #/options.
   function gameRoute() {

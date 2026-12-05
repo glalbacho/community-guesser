@@ -51,7 +51,9 @@ export const setupProfiles = oncePerDatabase(async db => {
     nickname TEXT NOT NULL,
     public_id TEXT
   )`).run();
-  await addTextColumn(db, "cg_profiles", "public_id");
+  for (const column of ["public_id", "favorite_episode", "avatar", "share_stats"]) {
+    await addTextColumn(db, "cg_profiles", column);
+  }
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cg_profiles_public ON cg_profiles(public_id)").run();
 });
 
@@ -60,27 +62,35 @@ export const isPublicProfileId = value => typeof value === "string" &&
 
 export async function readProfile(db, accountId) {
   await setupProfiles(db);
-  const query = "SELECT nickname,public_id FROM cg_profiles WHERE account_id=?";
+  const query = "SELECT nickname,public_id,favorite_episode,avatar,share_stats FROM cg_profiles WHERE account_id=?";
   let profile = await db.prepare(query).bind(accountId).first();
   if (profile && !profile.public_id) {
     await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=? AND public_id IS NULL")
       .bind(crypto.randomUUID(), accountId).run();
     profile = await db.prepare(query).bind(accountId).first();
   }
-  return profile ? {nickname: profile.nickname, profileId: profile.public_id} : null;
+  return profile ? {
+    nickname: profile.nickname, profileId: profile.public_id, favoriteEpisode: profile.favorite_episode,
+    avatar: profile.avatar, shareStats: profile.share_stats === "1"
+  } : null;
 }
 
-export async function saveProfile(db, accountId, value) {
+export async function saveProfile(db, accountId, value, {favoriteEpisode, avatar, shareStats} = {}) {
   const nickname = normalizeNickname(value);
   if (!nickname) {
     throw new AccountError(`Use a nickname of 1–${MAX_NICKNAME_LENGTH} characters with letters, numbers, spaces or _ . ' -.`, 400);
   }
   await setupProfiles(db);
-  await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id) VALUES (?,?,?)
+  await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,avatar,share_stats)
+    VALUES (?,?,?,?,?,?)
     ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,
-      public_id=COALESCE(cg_profiles.public_id,excluded.public_id)
-    WHERE cg_profiles.nickname<>excluded.nickname OR cg_profiles.public_id IS NULL`)
-    .bind(accountId, nickname, crypto.randomUUID()).run();
+      public_id=COALESCE(cg_profiles.public_id,excluded.public_id),
+      favorite_episode=CASE WHEN ? THEN excluded.favorite_episode ELSE cg_profiles.favorite_episode END,
+      avatar=CASE WHEN ? THEN excluded.avatar ELSE cg_profiles.avatar END,
+      share_stats=COALESCE(excluded.share_stats,cg_profiles.share_stats)`)
+    .bind(accountId, nickname, crypto.randomUUID(), favoriteEpisode ?? null, avatar ?? null,
+      shareStats === undefined ? null : shareStats ? "1" : "0",
+      Number(favoriteEpisode !== undefined), Number(avatar !== undefined)).run();
   return readProfile(db, accountId);
 }
 
