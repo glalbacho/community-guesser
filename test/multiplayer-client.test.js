@@ -526,3 +526,25 @@ test("A two-player lobby shows the host's Hard Mode and the guest's Four Choices
   await h.host.event("mp-guess","input");
   assert.deepEqual(h.host.node("mp-suggestions").children.map(item=>item.textContent),[s.sequence[0].episode]);
 });
+
+test("On the Clock preloads a private turn, shows both clocks and keeps the waiting player blind",async()=>{
+  const h=await pair("onTheClock",{"mp-clock-same-frame":true,"mp-clock-time":75,"mp-wrong-guess-lock":0});
+  const s=await begin(h);
+  const [first,second]=s.clock.order[0]===s.host?[h.host,h.guest]:[h.guest,h.host];
+  const url="/api/multiplayer/frame/"+s.code+"/"+s.sequence[0].token;
+  assert.equal(s.settings.clockTime,75);
+  assert.equal(s.settings.wrongGuessLock,0);
+  assert.equal(first.node("mp-duel-clocks").children.length,2);
+  assert.equal(first.imageRequests.get(url),1);
+  assert.equal(first.frame(),s.sequence[0].token);
+  assert.equal(first.node("mp-guess").disabled,false);
+  assert.equal(second.imageRequests.has(url),false);
+  assert.equal(second.node("mp-guess-form").hidden,true);
+  await first.answer(s.sequence[0].episode);
+  assert.equal(first.node("mp-guess-form").hidden,true);
+  h.clock.at+=500;
+  await second.pulse(100);await second.pulse(100);
+  assert.equal(second.frame(),s.sequence[0].token);
+  assert.equal(second.node("mp-guess").disabled,false);
+  assert.equal(second.imageRequests.get(url),1);
+});

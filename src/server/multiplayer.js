@@ -6,28 +6,36 @@ import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame
 import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
 import {DRAWING_TTL, validDrawing, setupDrawingStorage, writeDrawing, drawingMatchStorage, cleanupDrawings} from "./drawing-storage.js";
 
+import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,completeClockTurn,expireClock,publicClock} from "./on-the-clock.js";
+
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
+const isClock=s=>s.mode==="onTheClock";
 
 const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const validCode=code=>typeof code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(code);
 const validToken=token=>typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token);
-const modes=new Set(["speed","timeAttack","survival","memeBattle",...DRAWING_MODES]),episodes=new Set(EPISODES);
+const modes=new Set(["speed","timeAttack","survival","onTheClock","memeBattle",...DRAWING_MODES]),episodes=new Set(EPISODES);
 const EXPIRES=2*60*60*1000,HEARTBEAT=15000,OFFLINE=60000;
 export const PREFETCH_COUNT=5;
 const SPEED_REVEAL_MS=500;
 const SURVIVAL_REVEAL_MS=3000;
 const sharedRound=s=>s.mode==="speed"||s.mode==="survival";
-const guessModes=new Set(["speed","timeAttack","survival"]);
+const guessModes=new Set(["speed","timeAttack","survival","onTheClock"]);
 const handicapPresets=new Set(["normal","hard","four"]);
 const handicapFor=(s,p)=>s.settings?.handicap?.find(entry=>entry.playerId===p.id)?.preset;
 const handicapMatches=(entries,players)=>players.length===2&&players.every(p=>entries.some(entry=>entry.playerId===p.id));
-const guessConfig=s=>s.settings?.guess;
+const guessConfig=s=>isClock(s)?clockGuess(s.settings?.guess):s.settings?.guess;
 const finiteSequence=s=>guessConfig(s)?.features.once;
 const survivors=s=>s.players.filter(p=>!p.left&&p.lives>0);
 class GameError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
 function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
+function clockGuess(config){
+  if(!config)return;
+  const {format,...guess}=config;
+  return {...guess,features:{...config.features,three:false,reveal:false,once:false,hideSolved:false}};
+}
 function settingsFrom(input={},mode,players=[]){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
   const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
@@ -49,9 +57,25 @@ function settingsFrom(input={},mode,players=[]){
   requireThat(Number.isInteger(settings.drawingTime)&&settings.drawingTime>=15&&settings.drawingTime<=300,"Choose 15–300 seconds.");
   requireThat(Number.isInteger(settings.survivalLives)&&settings.survivalLives>=1&&settings.survivalLives<=10,"Choose 1–10 lives.");
   requireThat(Number.isInteger(settings.survivalTime)&&settings.survivalTime>=5&&settings.survivalTime<=120,"Choose 5–120 seconds per round.");
+  const seconds=(value,min,max,label)=>{
+    requireThat(Number.isInteger(value)&&value>=min&&value<=max,
+      `Choose ${label} between ${min} and ${max} seconds.`);
+    return value;
+  };
+  if(mode==="speed"||mode==="onTheClock")settings.wrongGuessLock=seconds(input.wrongGuessLock??3,0,30,"a wrong-guess lock");
+  if(mode==="onTheClock"){
+    settings.clockTime=seconds(input.clockTime??60,15,600,"a starting time");
+    settings.clockStartBonus=seconds(input.clockStartBonus??3,0,60,"a first-player bonus");
+    settings.clockWrongBonus=seconds(input.clockWrongBonus??0,0,30,"an opponent time bonus");
+    const sameFrame=input.clockSameFrame??false,watch=input.clockWatch??false;
+    requireThat(typeof sameFrame==="boolean"&&typeof watch==="boolean","Choose how frames are shared.");
+    settings.clockSameFrame=sameFrame;
+    settings.clockWatch=!sameFrame&&watch;
+  }
   if(guessModes.has(mode)&&input.guess){
     try {
-      settings.guess=configFrom({...input.guess,challenge:"custom"});
+      const config=configFrom({...input.guess,challenge:"custom"});
+      settings.guess=mode==="onTheClock"?clockGuess(config):config;
     } catch(error) {
       throw new GameError(error.message);
     }
@@ -65,7 +89,8 @@ function settingsFrom(input={},mode,players=[]){
   }
   return settings;
 }
-const settingsFor=s=>({...settingsFrom(),...s.settings});
+const settingsFor=s=>({...settingsFrom({},s.mode),...s.settings,
+  ...(isClock(s)&&guessConfig(s)?{guess:guessConfig(s)}:{})});
 function speedFinished(s){
   const settings=settingsFor(s);
   if(finiteSequence(s)&&s.index>=s.sequence.length)return true;
@@ -73,7 +98,7 @@ function speedFinished(s){
 }
 function ensureBuffer(s){
   if(finiteSequence(s))return;
-  const index=sharedRound(s)?s.index:Math.max(0,...s.players.map(p=>p.index));
+  const index=isClock(s)?clockFrameIndex(s):sharedRound(s)?s.index:Math.max(0,...s.players.map(p=>p.index));
   while(s.sequence.length<=index+PREFETCH_COUNT){
     const more=sequence(s);
     if(more.length>1&&more[0].episode&&more[0].episode===s.sequence.at(-1)?.episode)[more[0],more[1]]=[more[1],more[0]];
@@ -125,7 +150,7 @@ async function listLobbies(db,at){
       (SELECT count(*) FROM json_each(state,'$.players')
         WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?) AS players
     FROM cg_mp_rooms
-    WHERE ${publicWaiting} AND updated_at>? AND players BETWEEN 1 AND 7
+    WHERE ${publicWaiting} AND updated_at>? AND players BETWEEN 1 AND (CASE WHEN mode='onTheClock' THEN 1 ELSE 7 END)
     AND EXISTS (SELECT 1 FROM json_each(state,'$.players')
       WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?)
     ORDER BY updated_at DESC LIMIT 30`).bind(at-120000,at-OFFLINE,at-OFFLINE).all();
@@ -160,7 +185,7 @@ function sequence(s){
     const [frame,...additional]=chooseFrames(episode,f?.three,f?.endTags,f?.noEndTags);
     return {episode,frame,token:crypto.randomUUID(),
       ...(additional.length?{additional:additional.map(frame=>({episode,frame,token:crypto.randomUUID()}))}:{}),
-      ...(four?{distractors:shuffled(pool.filter(id=>id!==episode)).slice(0,f.hideSolved?pool.length:3),choicePosition:secureRandomInt(4)}:{})};
+      ...(four?{distractors:shuffled(pool.filter(id=>id!==episode)).slice(0,f?.hideSolved?pool.length:3),choicePosition:secureRandomInt(4)}:{})};
   });
 }
 function choicesFor(round,p){
@@ -227,6 +252,7 @@ function tick(s,at){
     if(next&&next.id!==s.host){s.host=next.id;changed=true;}
   }
   if(s.phase!=="playing")return changed;
+  if(isClock(s))return expireClock(s,at)||changed;
   if(isDrawing(s)){
     const active=s.drawing.ids.filter(id=>s.players.some(p=>p.id===id&&!p.left));
     if(advanceDrawing(s.drawing,at,active)){
@@ -259,6 +285,7 @@ function tick(s,at){
 function start(s,at){
   const ready=s.players.filter(p=>online(p,at));
   requireThat(ready.length>=2,"At least two connected players are needed.");
+  if(isClock(s))requireThat(ready.length===2,"On the Clock requires exactly two players.",409);
   const settings=settingsFor(s);
   if(settings.handicap&&!handicapMatches(settings.handicap,ready))delete settings.handicap;
   for(const p of s.players){
@@ -281,15 +308,17 @@ function start(s,at){
   }
   const maxRounds=settings.winCondition==="rounds"?settings.rounds:settings.targetScore*ready.length;
   s.startsAt=at+3000;
-  s.endsAt=s.mode==="survival"?null:s.startsAt+(s.mode==="timeAttack"?settings.duration*1000:Math.max(600000,maxRounds*25500+1000));
+  s.endsAt=s.mode==="survival"||isClock(s)?null:s.startsAt+(s.mode==="timeAttack"?settings.duration*1000:Math.max(600000,maxRounds*25500+1000));
   s.index=0;s.nextAt=s.startsAt;
   s.roundEndsAt=s.startsAt+(s.mode==="survival"?settings.survivalTime*1000:25000);
   s.winners=[];s.last=null;
+  if(isClock(s))startClock(s,ready);
 }
 function current(s,p,at){
   if(s.mode==="memeBattle"||isDrawing(s))return null;
   if(s.phase!=="playing"||at<s.startsAt||(s.endsAt!==null&&at>=s.endsAt))return null;
   if(sharedRound(s)&&at<s.nextAt)return null;
+  if(isClock(s))return clockPlayer(s.clock)===p.id?roundAt(s,clockFrameIndex(s),p):null;
   const index=sharedRound(s)?s.index:p.index;
   return roundAt(s,index,p);
 }
@@ -338,6 +367,10 @@ function snapshot(row,p,at,extra={}){
   const preset=handicapFor(s,p);
   const running=s.phase==="playing"&&(s.endsAt===null||at<s.endsAt);
   const round=current(s,p,at);
+  const clock=isClock(s)?publicClock(s):null;
+  const clockTurn=clock&&running&&at<clock.deadline;
+  const clockPending=clockTurn&&!round&&clockPlayer(clock)===p.id;
+  const clockSpectator=clockTurn&&clockCanWatch(s)&&clock.startedAt!==null&&clockPlayer(clock)!==p.id;
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
     visibility:s.visibility??"private",locked:!!s.passwordHash,settings,
     host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
@@ -345,13 +378,16 @@ function snapshot(row,p,at,extra={}){
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
       online:online(p,at),...(s.mode==="survival"?{lives:s.phase==="waiting"?settings.survivalLives:p.lives}:{}),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:sharedRound(s)?s.last||null:null,
+    ...(isClock(s)?{clock}:{}),
     ...(s.mode==="speed"?{speedHistory:publicRoundHistory(s,s.speedHistory)}:{}),
     ...(s.mode==="survival"?{survivalHistory:publicRoundHistory(s,s.survivalHistory)}:{})},
     me:{id:p.id,...(p.accountId?{account:true}:{}),...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
       ...(preset?{numbersOnly:preset==="hard"}:{}),
       ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
-    round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
-    prefetch:running&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
+    round,pendingRound:isClock(s)?(clockPending?roundAt(s,clockFrameIndex(s),p):null)
+      :running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
+    ...(isClock(s)?{spectatorRound:clockSpectator?roundAt(s,clockFrameIndex(s)):null}:{}),
+    prefetch:running&&!isClock(s)&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
       .map((_,i)=>i===0?roundAt(s,index+1):roundImage(s,index+1+i)):[],
     ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
     ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
@@ -399,7 +435,7 @@ function drawingAction(s, p, input, upload, at) {
 }
 async function perform(db,input,at,upload,account){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
-  requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","guess","skip","reveal","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
+  requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","clock-ready","guess","skip","reveal","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at,account);
   if(input.action==="list")return listLobbies(db,at);
   let verifiedPassword;
@@ -423,7 +459,8 @@ async function perform(db,input,at,upload,account){
       }
       // Long-disconnected seats do not permanently fill a waiting lobby.
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
-      requireThat(s.players.length<8,"This lobby is full.",409);
+      if(isClock(s))s.players=s.players.filter(member=>online(member,at));
+      requireThat(s.players.length<(isClock(s)?2:8),"This lobby is full.",409);
       requireThat(!account||!s.players.some(p=>p.accountId===account.id),"Your account is already in this lobby.",409);
       const name=account?.nickname??nickname(input.name,s.players.map(p=>p.name));
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
@@ -436,15 +473,20 @@ async function perform(db,input,at,upload,account){
     if(at-p.lastSeen>=HEARTBEAT){p.lastSeen=at;changed=true;}
     changed=tick(s,at)||changed;
     const hostOnly=()=>requireThat(s.host===p.id,"Only the host can do that.",403);
+    const checkMode=()=>{
+      requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
+      if(input.mode==="onTheClock")requireThat(s.players.filter(member=>online(member,at)).length<=2,
+        "On the Clock requires a two-player lobby.",409);
+    };
     switch(input.action){
       case "mode":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
-        requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
-        if(s.mode!==input.mode)delete s.settings.handicap;
+        checkMode();
+        if(s.mode!==input.mode&&s.settings)delete s.settings.handicap;
         s.mode=input.mode;changed=true;break;
       case "settings":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
-        requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
+        checkMode();
         s.settings=settingsFrom(input.settings,input.mode,s.players.filter(member=>online(member,at)));s.mode=input.mode;
         if(input.visibility!==undefined)s.visibility=lobbyVisibility(input.visibility);
         if(input.password!==undefined){
@@ -468,19 +510,31 @@ async function perform(db,input,at,upload,account){
         s.players=s.players.filter(p=>!p.left);
         if(s.settings.handicap&&!handicapMatches(s.settings.handicap,s.players))delete s.settings.handicap;
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
-        s.phase="waiting";s.sequence=[];s.speedHistory=[];s.survivalHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
+        s.phase="waiting";s.sequence=[];s.speedHistory=[];s.survivalHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;s.clock=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
+      case "clock-ready":{
+        if(!isClock(s)||s.phase!=="playing"||input.match!==s.match||s.clock.startedAt!==null)break;
+        const round=current(s,p,at);
+        if(!round||input.round!==round.token)break;
+        startClockTurn(s.clock,at);
+        changed=true;break;
+      }
       case "guess":case "skip":case "reveal":{
         requireThat(s.mode!=="memeBattle"&&!isDrawing(s),"Use the editor in this mode.");
+        if(isClock(s)&&s.phase!=="playing")break;
         requireThat(s.phase==="playing","The game is not running.",409);
         requireThat(at>=s.startsAt,"The countdown is still running.",409);
         const round=current(s,p,at);
         // A duplicate/late answer can never count against the next screenshot.
         if(!round||input.match!==s.match||input.round!==round.token){extra.notice="That round has already ended.";break;}
+        if(isClock(s)){
+          if(s.clock.startedAt===null||at<s.clock.startedAt)break;
+          if(at<p.cooldownUntil)break;
+        }
         requireThat(at>=p.cooldownUntil,"Wait for the answer lock to end.",429);
         const skip=input.action==="skip";
         requireThat(!skip||s.mode==="timeAttack","Skipping is only available in Time Attack.");
-        const index=sharedRound(s)?s.index:p.index;
+        const index=isClock(s)?clockFrameIndex(s):sharedRound(s)?s.index:p.index;
         const config=guessConfig(s),entry=s.sequence[index];
         if(input.action==="reveal"){
           requireThat(round.stage&&input.stage===round.stage&&round.stage<5&&
@@ -508,8 +562,15 @@ async function perform(db,input,at,upload,account){
         }
         extra.outcome={correct,skipped:skip};
         if(correct)p.score+=round.stage?6-round.stage:1;
-        else p.cooldownUntil=at+3000;
-        if(s.mode==="speed"&&correct){
+        else p.cooldownUntil=at+1000*(s.mode==="speed"||isClock(s)?settingsFor(s).wrongGuessLock:3);
+        if(isClock(s)){
+          const clock=s.clock;
+          if(clockCanWatch(s))clock.lastGuess={player:p.id,episode:input.guess,correct,at};
+          if(correct){
+            completeClockTurn(clock,at);
+            ensureBuffer(s);
+          }else clock.remaining[1-clock.turn%2]+=s.settings.clockWrongBonus*1000;
+        }else if(s.mode==="speed"&&correct){
           completeSpeedRound(s,p);
           s.last={...roundAnswer(s,index),winner:p.id,until:at+SPEED_REVEAL_MS};
           s.index++;s.nextAt=at+SPEED_REVEAL_MS;s.roundEndsAt=s.nextAt+25000;
@@ -589,6 +650,13 @@ export function allowedDrawing(state,id,at=Date.now(),credential) {
 }
 export function allowedFrame(state,token,at=Date.now(),credential){
   if(!validToken(token)||!state.startsAt||!["playing","finished"].includes(state.phase))return null;
+  if(isClock(state)){
+    const p=authenticatedPlayer(state,credential),clock=state.clock;
+    if(!p||state.phase!=="playing"||at>=clock.deadline)return null;
+    const visible=p.id===clockPlayer(clock)||clockCanWatch(state)&&clock.startedAt!==null;
+    const frame=state.sequence[clockFrameIndex(state)];
+    return visible&&frame?.token===token?frame:null;
+  }
   if(isDrawing(state)||state.mode==="memeBattle"){
     const p=authenticatedPlayer(state,credential);
     if(!p) return null;

@@ -3,7 +3,8 @@
   const $=id=>document.getElementById(id);
   const view=$("multiplayer-view");
   if(!view)return;
-  const imageCache=window.COMMUNITY_MP_PRELOAD();
+  const imageCache=window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,token&&state?.room.mode==="onTheClock"
+    ?{...options,headers:{Authorization:"Bearer "+token}}:options));
   const episodes=window.COMMUNITY_EPISODES||[],byId=Object.fromEntries(episodes.map(ep=>[ep.id,ep]));
   const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
   const name=$("mp-name"),joinName=$("mp-join-name"),joinCode=$("mp-join-code"),mode=$("mp-mode");
@@ -18,12 +19,18 @@
   const input=$("mp-guess"),submit=$("mp-guess-submit"),skip=$("mp-skip");
   const suggestions=$("mp-suggestions"),image=$("mp-image"),imageStatus=$("mp-image-status");
   const answerStatus=$("mp-answer-status"),result=$("mp-result"),rules=$("mp-rules");
-  const title=mode=>({speed:"Speed",timeAttack:"Time Attack",survival:"Survival Battle",memeBattle:"Make it a Meme",
+  const title=mode=>({speed:"Speed",timeAttack:"Time Attack",onTheClock:"On the Clock",survival:"Survival Battle",memeBattle:"Make it a Meme",
     copyFrame:"Copy the Frame",telephone:"Telephone",drawGuess:"Draw & Guess"})[mode];
   const isDrawing=mode=>["copyFrame","telephone","drawGuess"].includes(mode);
   const drawWithoutScore=mode=>mode==="copyFrame"||mode==="telephone";
-  const isGuessGame=mode=>["speed","timeAttack","survival"].includes(mode);
+  const isGuessGame=mode=>["speed","timeAttack","survival","onTheClock"].includes(mode);
   const advanced=$("mp-advanced"),gameType=$("mp-game-type");
+  const clockSettings={
+    clockTime:["mp-clock-time",60],clockStartBonus:["mp-clock-start-bonus",3],
+    clockWrongBonus:["mp-clock-wrong-bonus",0],clockSameFrame:["mp-clock-same-frame",false],
+    clockWatch:["mp-clock-watch",false]
+  };
+  const unsupportedClockFeatures=["three","reveal","once","hideSolved"];
   const useCustom=$("mp-use-custom");
   const handicapEnabled=$("mp-handicap-enabled"),handicapSetting=$("mp-handicap-setting");
   const handicapInputs=[$("mp-handicap-1"),$("mp-handicap-2")];
@@ -38,7 +45,8 @@
   let handicapPlayers=[];
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
-  let nextPollAllowed=0;
+  let nextPollAllowed=0,clockRetryAt=0;
+  let clockLabels=[],clockValues=[];
   let frameIndex=0,displayedFrame="",effectKey="",timelineSelection=-1,timelineItems=[];
   const protectedCache=()=>window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,{
     ...options,headers:{Authorization:"Bearer "+token}
@@ -150,11 +158,12 @@
     state=data;
     if(previousMatch!==data.room.match){
       answerStatus.textContent="";answerMessage="";lastReveal="";messageUntil=0;
+      clockRetryAt=0;
       imageCache.clear();memeUI.clear();drawingUI.clear();showFrame(null,true);
     }
     if(data.credentials){joinPassword.value="";lobbyPassword.value="";publicPanel.hidden=true;code=data.room.code;token=data.credentials.token;remember();setRoute(code);}
     if(data.credentials||editing&&(data.room.phase!=="waiting"||data.room.host!==data.me.id)) {configuring=false;editing=false;}
-    const current=data.round||data.pendingRound;
+    const current=data.round||data.pendingRound||data.spectatorRound;
     const buffered=[current,...(data.prefetch||[])].filter(Boolean);
     imageCache.prepare(buffered.flatMap(round=>round.timeline||round.images||[round]));
     render();
@@ -187,8 +196,13 @@
     window.COMMUNITY_SELECTS?.sync(mode);
     $("mp-mode-setting").hidden=!showLobbyControls;
     const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
+    const duel=s.mode==="onTheClock",wrongLock=settings.wrongGuessLock??3;
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
-    rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round · wrong answer locks you for 3 seconds."
+    rules.textContent=s.mode==="speed"?goal+" · first correct answer wins the round"+(wrongLock?" · "+wrongLock+"s wrong guess lock.":".")
+      :duel?settings.clockTime+"s each · "+(settings.clockSameFrame?"same frame per pair of turns":settings.clockWatch?"different frames with spectating":"different frames")+
+        (settings.clockStartBonus?" · "+settings.clockStartBonus+"s for the first player":"")+
+        (wrongLock?" · "+wrongLock+"s wrong guess lock":"")+
+        (settings.clockWrongBonus?" · wrong guesses give the opponent "+settings.clockWrongBonus+"s":"")+"."
       :s.mode==="survival"?settings.survivalLives+" starting lives · "+settings.survivalTime+" seconds per round · a wrong or missing guess costs one life."
       :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same starting frames":"different starting frames")+(settings.memeReroll?" · "+settings.memeRerollLimit+" rerolls per round":"")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
@@ -250,7 +264,8 @@
       row.append(identity,detail);if(!drawWithoutScore(s.mode))row.appendChild(score);members.appendChild(row);
     });
     start.hidden=!waiting||!host||editing;
-    start.disabled=busy||s.players.filter(p=>p.online&&!p.left).length<2;
+    const connected=s.players.filter(p=>p.online&&!p.left).length;
+    start.disabled=busy||(duel?connected!==2:connected<2);
     reset.hidden=!finished||!host;reset.disabled=busy;
     leave.disabled=busy;
     gamePanel.hidden=configuring&&!editing||s.mode==="memeBattle"||isDrawing(s.mode)||waiting||finished||s.phase==="closed";
@@ -261,6 +276,7 @@
     if(finished){
       const winners=s.winners.map(id=>s.players.find(p=>p.id===id)?.name).filter(Boolean);
       result.textContent=winners.length===1?winners[0]+" wins!":"Draw"+(winners.length?": "+winners.join(", "):"");
+      if(duel&&s.clock?.reason==="loading")result.textContent+=" The other player's screenshot did not load in time.";
       report(host?"Play again from the lobby.":"Waiting for the host to return to the lobby.");
     }else if(waiting)report(host?(start.disabled?"Waiting for another player…":"Ready when you are."):"Waiting for the host to start…");
     else report("");
@@ -277,7 +293,10 @@
         feedback((winner?winner.name+" scored! ":"Time's up. ")+answerLabel(s.last));
       }
     }
-    showFrame(state.round);
+    $("mp-duel-clocks").hidden=!duel;
+    $("mp-clock-guess").hidden=!duel;
+    if(duel)renderClockPlayers(s);
+    else {guessForm.hidden=false;showFrame(state.round);}
     skip.hidden=s.mode!=="timeAttack";
     updateClock();
   }
@@ -318,7 +337,7 @@
     const display=url=>{
       if(lastRound!==round.token||displayedFrame!==frame.token||state?.room.match!==match)return;
       image.src=url;image.hidden=false;imageStatus.hidden=true;imageReady=true;updateClock();
-      refreshFrameEffect(state.round);
+      refreshFrameEffect(state.round||state.spectatorRound);
     };
     const cached=imageCache.ready(frame);
     if(cached)display(cached);
@@ -405,11 +424,64 @@
       retry.textContent="Retry";retry.addEventListener("click",()=>showTimeline(round));instructions.append(retry);
     });
   }
+  function renderClockPlayers(room){
+    clockLabels=[];clockValues=[];
+    const board=$("mp-duel-clocks");
+    board.replaceChildren();
+    for(const id of room.clock?.order||[]){
+      const row=document.createElement("div"),name=document.createElement("span"),time=document.createElement("strong");
+      name.textContent=room.players.find(p=>p.id===id)?.name+(id===state.me.id?" (you)":"");
+      row.append(name,time);board.append(row);
+      clockLabels.push(row);clockValues.push(time);
+    }
+  }
+  function updateDuelClock(room,t){
+    const game=room.clock;
+    if(room.phase!=="playing"||!game)return;
+    const turn=game.turn%2,player=game.order[turn],yourTurn=player===state.me.id;
+    const countdown=t<room.startsAt,started=game.startedAt!==null,lock=state.me.cooldownUntil>t;
+    clockValues.forEach((value,i)=>{
+      const time=i===turn&&started?game.deadline-t:game.remaining[i];
+      value.textContent=(Math.max(0,Math.ceil(time/100)/10)).toFixed(1)+"s";
+      clockLabels[i].classList.toggle("mp-clock-active",!countdown&&i===turn);
+    });
+    const round=yourTurn?(state.round||state.pendingRound):state.spectatorRound;
+    const shown=!countdown&&started?round:null;
+    const playerName=room.players.find(p=>p.id===player)?.name;
+    clock.textContent=countdown?"Starting in "+Math.ceil((room.startsAt-t)/1000):yourTurn?"Your turn":playerName+" is guessing";
+    showFrame(shown);
+    guessForm.hidden=!yourTurn||!shown;
+    if(!shown){
+      imageStatus.textContent=countdown?clock.textContent:yourTurn?"Loading screenshot…":playerName+" is guessing…";
+    }
+    const ready=!!shown&&yourTurn&&imageReady&&!busy&&!lock&&t<game.deadline;
+    const wasDisabled=input.disabled;
+    input.disabled=submit.disabled=!ready;
+    input.readOnly=false;
+    for(const choice of choices.children)choice.disabled=!ready;
+    if(ready&&wasDisabled&&!round.choices)input.focus({preventScroll:true});
+    const attempt=game.lastGuess;
+    const spectating=$("mp-clock-guess");
+    const guessText=attempt&&attempt.player!==state.me.id&&t-attempt.at<3000
+      ?(attempt.correct?"Correct: ":"Wrong guess: ")+label(attempt.episode):"";
+    if(spectating.textContent!==guessText)spectating.textContent=guessText;
+    spectating.hidden=!guessText;
+    if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
+    else if(messageUntil&&t>messageUntil){answerStatus.textContent="";answerMessage="";messageUntil=0;}
+    if(yourTurn&&round&&!countdown&&!started&&t<game.deadline&&!busy&&!document.hidden){
+      if(imageCache.ready(round)&&Date.now()>=clockRetryAt){
+        clockRetryAt=Date.now()+1000;
+        mutate("clock-ready",{match:room.match,round:round.token});
+      }
+    }
+    if(!document.hidden&&Date.now()-lastPoll>=400)poll();
+  }
   function updateClock(){
     if(!active||!state||configuring&&!editing)return;
     const s=state.room,t=now(),playing=s.phase==="playing";
     if(s.mode==="memeBattle"){memeUI.tick();return;}
     if(isDrawing(s.mode)){drawingUI.tick();return;}
+    if(s.mode==="onTheClock"){updateDuelClock(s,t);return;}
     const survival=s.mode==="survival",withinMatch=survival||t<s.endsAt;
     const roundTimed=s.mode==="speed"||survival;
     if(survival&&playing&&t>=s.nextAt)$("mp-survival-reveal").hidden=true;
@@ -540,7 +612,7 @@
         select.value=saved?.find(entry=>entry.playerId===player?.id)?.preset??"normal";
       });
     }
-    const episodeGuessing=isGuessGame(createMode.value)&&!gameType.value;
+    const episodeGuessing=isGuessGame(createMode.value)&&(createMode.value==="onTheClock"||!gameType.value);
     handicapSetting.hidden=!(editing&&episodeGuessing&&players.length===2);
     handicapEnabled.disabled=handicapSetting.hidden;
     const enabled=!handicapEnabled.disabled&&handicapEnabled.checked;
@@ -553,7 +625,11 @@
     const selectedMode=createMode.value;
     const speed=selectedMode==="speed",timed=selectedMode==="timeAttack",meme=selectedMode==="memeBattle";
     const drawing=isDrawing(selectedMode),copy=selectedMode==="copyFrame",telephone=selectedMode==="telephone";
-    const survival=selectedMode==="survival";
+    const survival=selectedMode==="survival",duel=selectedMode==="onTheClock";
+    $("mp-clock-settings").hidden=!duel;
+    for(const [id] of Object.values(clockSettings))$(id).disabled=!duel;
+    $("mp-clock-watch").disabled||=$("mp-clock-same-frame").checked;
+    $("mp-lock-setting").hidden=$("mp-wrong-guess-lock").disabled=!(speed||duel);
     $("mp-survival-settings").hidden=!survival;
     $("mp-survival-lives").disabled=$("mp-survival-time").disabled=!survival;
     $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
@@ -568,17 +644,19 @@
     $("mp-drawing-time-label").textContent=telephone?"Time per turn (seconds)":"Drawing time (seconds)";
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
     advanced.hidden=!isGuessGame(selectedMode);
-    const format=gameType.value,enabled=!advanced.hidden;
-    gameType.disabled=!enabled;
+    const format=duel?"":gameType.value,enabled=!advanced.hidden;
+    gameType.disabled=!enabled||duel;
+    $("mp-game-type").parentElement?.toggleAttribute("hidden",duel);
+    for(const key of unsupportedClockFeatures)featureInput(key).parentElement?.toggleAttribute("hidden",duel);
     for(const season of seasons)$("mp-season-"+season).disabled=!enabled;
     for(const key of features){
-      featureInput(key).disabled=!enabled||!!format&&(key!=="noEndTags"||["endTagPairs","episodeGroups"].includes(format));
+      featureInput(key).disabled=!enabled||duel&&unsupportedClockFeatures.includes(key)||!!format&&(key!=="noEndTags"||["endTagPairs","episodeGroups"].includes(format));
     }
     if(!format){
       featureInput("endTags").disabled||=featureInput("noEndTags").checked;
       featureInput("noEndTags").disabled||=featureInput("endTags").checked;
     }
-    const hideSolved=enabled&&!format&&featureInput("once").checked;
+    const hideSolved=enabled&&!duel&&!format&&featureInput("once").checked;
     $("mp-hide-solved").hidden=!hideSolved;
     featureInput("hideSolved").disabled=!hideSolved;
     updateHandicapDraft();
@@ -588,6 +666,13 @@
     advanced.open=false;gameType.value=config?.format||"";
     for(const season of seasons)$("mp-season-"+season).checked=!config||config.seasons.includes(season);
     for(const key of features)featureInput(key).checked=config?.features?.[key]===true;
+  }
+  function loadClockSettings(settings={}){
+    $("mp-wrong-guess-lock").value=settings.wrongGuessLock??3;
+    for(const [key,[id,initial]] of Object.entries(clockSettings)){
+      if(typeof initial==="boolean")$(id).checked=settings[key]??initial;
+      else $(id).value=settings[key]??initial;
+    }
   }
   function savedCustomGame(){
     try{
@@ -600,7 +685,7 @@
     if(busy)return;configuring=true;editing=false;visibility.value="private";lobbyPassword.value="";
     if(preferredMode)createMode.value=preferredMode;
     if(layout)$("mp-meme-frames").value=String(layout);
-    loadGuessSettings();
+    loadGuessSettings();loadClockSettings();
     useCustom.hidden=!savedCustomGame();
     removePassword.checked=false;$("mp-password-label").textContent="Lobby password (optional)";
     winCondition.value="rounds";goalLimit.value="10";
@@ -620,7 +705,7 @@
     $("mp-meme-reroll-enabled").checked=s.memeReroll;$("mp-meme-reroll-limit").value=s.memeRerollLimit;
     $("mp-meme-rounds").value=s.memeRounds;$("mp-caption-time").value=s.captionTime;$("mp-meme-frames").value=s.memeFrames;$("mp-meme-shared").checked=s.sameMemeFrames;
     $("mp-drawing-rounds").value=s.drawingRounds;$("mp-drawing-time").value=s.drawingTime;$("mp-decreasing-time").checked=s.decreasingTime;
-    loadGuessSettings(s.guess);
+    loadGuessSettings(s.guess);loadClockSettings(s);
     useCustom.hidden=!savedCustomGame();
     updateDraftSettings();render();
   });
@@ -628,6 +713,7 @@
     configuring=false;editing=false;report("");render();
   });
   handicapEnabled.addEventListener("change",updateDraftSettings);
+  $("mp-clock-same-frame").addEventListener("change",updateDraftSettings);
   createMode.addEventListener("change",updateDraftSettings);
   gameType.addEventListener("change",updateDraftSettings);
   useCustom.addEventListener("click",()=>{
@@ -642,20 +728,23 @@
     event.preventDefault();if(busy)return;
     if(editing&&!canEditLobby())return;
     const limit=Number(goalLimit.value);
-    const speed=createMode.value==="speed";
+    const speed=createMode.value==="speed",duel=createMode.value==="onTheClock";
     const action=editing?"settings":"create";
     const password=removePassword.checked?"":lobbyPassword.value||undefined;
     const handicap=handicapEnabled.checked&&!handicapEnabled.disabled?handicapPlayers.map((player,i)=>({
       playerId:player.id,preset:handicapInputs[i].value
     })):null;
     const guess=isGuessGame(createMode.value)?{
-      seasons:seasons.filter(season=>$("mp-season-"+season).checked),format:gameType.value,
+      seasons:seasons.filter(season=>$("mp-season-"+season).checked),format:duel?"":gameType.value,
       features:Object.fromEntries(features.map(key=>[key,(!featureInput(key).disabled||handicap&&["four","numbers"].includes(key))&&featureInput(key).checked]))
     }:null;
     if(guess&&!guess.seasons.length){advanced.open=true;report("Choose at least one season.",true);$("mp-season-1").focus();return;}
     mutate(action,{name:name.value,mode:createMode.value,visibility:visibility.value||"private",password,settings:{winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
+      ...(speed||duel?{wrongGuessLock:Number($("mp-wrong-guess-lock").value)}:{}),
+      ...(duel?Object.fromEntries(Object.entries(clockSettings).map(([key,[id,initial]])=>[key,
+        typeof initial==="boolean"?!!$(id).checked&&!$(id).disabled:Number($(id).value)])):{}),
       ...(guess?{guess}:{}),...(handicap?{handicap}:{}),
       ...(createMode.value==="survival"?{survivalLives:Number($("mp-survival-lives").value),survivalTime:Number($("mp-survival-time").value)}:{}),
       ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked,
@@ -678,7 +767,7 @@
       for(const room of data.rooms){
         const row=document.createElement("li"),button=document.createElement("button");
         button.type="button";button.className="mp-button secondary";
-        button.textContent=title(room.mode)+" · "+room.players+"/8 · "+room.code+(room.locked?" · 🔒 Password required":"");
+        button.textContent=title(room.mode)+" · "+room.players+"/"+(room.mode==="onTheClock"?2:8)+" · "+room.code+(room.locked?" · 🔒 Password required":"");
         button.addEventListener("click",()=>{
           if(joinCode.value!==room.code)joinPassword.value="";
           joinCode.value=room.code;
@@ -705,8 +794,9 @@
     catch(_){report("Share this lobby code: "+code);}
   });
   function submitRound(guess){
-    if(submit.disabled||busy||!state?.round)return;
-    mutate("guess",{guess,match:state.room.match,round:state.round.token});
+    const round=state?.round||(state?.room.mode==="onTheClock"?state.pendingRound:null);
+    if(submit.disabled||busy||!round)return;
+    mutate("guess",{guess,match:state.room.match,round:round.token});
   }
   guessForm.addEventListener("submit",event=>{
     event.preventDefault();if(submit.disabled||!state?.round)return;

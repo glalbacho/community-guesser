@@ -277,7 +277,7 @@
           <div class="select-field mp-visibility-field"><label for="mp-visibility">Visibility</label><select data-site-select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></div>
           <label for="mp-create-password"><span id="mp-password-label">Lobby password (optional)</span><input id="mp-create-password" type="password" maxlength="64" autocomplete="new-password"></label>
           <label id="mp-remove-password-label" hidden><input id="mp-remove-password" type="checkbox"> Remove lobby password</label>
-          <div class="mp-mode-field"><label for="mp-create-mode">Game mode</label><select data-site-select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
+          <div class="mp-mode-field"><label for="mp-create-mode">Game mode</label><select data-site-select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="onTheClock">On the Clock</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <div class="select-field mp-win-condition-field"><label for="mp-win-condition">Game ends</label><select data-site-select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></div>
             <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
@@ -303,6 +303,16 @@
         </div>
         <details id="mp-advanced" class="mp-advanced">
           <summary>Advanced settings</summary>
+          <div class="mp-settings-grid" id="mp-lock-setting" hidden>
+            <label for="mp-wrong-guess-lock">Wrong guess lock (seconds, 0 to turn off)<input id="mp-wrong-guess-lock" type="number" min="0" max="30" step="1" value="3" required disabled></label>
+          </div>
+          <div class="mp-settings-grid" id="mp-clock-settings" hidden>
+            <label for="mp-clock-time">Starting time per player (seconds)<input id="mp-clock-time" type="number" min="15" max="600" step="1" value="60" required disabled></label>
+            <label for="mp-clock-start-bonus">First-player bonus (seconds)<input id="mp-clock-start-bonus" type="number" min="0" max="60" step="1" value="3" required disabled></label>
+            <label for="mp-clock-wrong-bonus">Time the opponent gains per wrong guess (seconds)<input id="mp-clock-wrong-bonus" type="number" min="0" max="30" step="1" value="0" required disabled></label>
+            <label class="mp-checkbox"><input id="mp-clock-same-frame" type="checkbox" disabled> Same frame for both players</label>
+            <label class="mp-checkbox"><input id="mp-clock-watch" type="checkbox" disabled> Watch your opponent guess (different frames only)</label>
+          </div>
           <button type="button" class="mp-button secondary" id="mp-use-custom" hidden>Use my Custom Game settings</button>
           <div class="select-field mp-game-type-field"><label for="mp-game-type">Game type</label><select data-site-select id="mp-game-type">
             <option value="">Episode guessing</option><option value="timeline">Timeline Challenge</option>
@@ -350,7 +360,7 @@
       <p id="mp-status" class="mp-status" role="status" aria-live="polite"></p>
       <section id="mp-room" class="mp-card" hidden>
         <div class="mp-lobby-header"><h3 id="mp-room-title">Speed</h3><div class="mp-code" id="mp-code"></div><button id="mp-invite" type="button" class="mp-button secondary">Copy invite link</button></div>
-        <div id="mp-mode-setting" class="mp-mode-setting mp-mode-field"><label for="mp-mode">Game mode</label><select data-site-select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
+        <div id="mp-mode-setting" class="mp-mode-setting mp-mode-field"><label for="mp-mode">Game mode</label><select data-site-select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="onTheClock">On the Clock</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
         <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
         <p id="mp-handicap-summary" class="mp-rules" hidden></p>
@@ -361,7 +371,9 @@
         <div class="mp-actions"><button id="mp-start" type="button" class="mp-button">Start game</button><button id="mp-reset" type="button" class="mp-button" hidden>Back to lobby</button><button id="mp-leave" type="button" class="mp-button secondary">Leave lobby</button></div>
       </section>
       <section id="mp-game" class="mp-card" hidden>
+        <div id="mp-duel-clocks" class="mp-duel-clocks" aria-label="Player clocks" hidden></div>
         <div id="mp-clock" class="mp-clock" role="timer"></div>
+        <p id="mp-clock-guess" class="mp-answer-status" role="status" hidden></p>
         <div id="mp-frame-view" class="mp-frame"><img id="mp-image" alt="Guess the Community episode" hidden><canvas id="mp-image-effect" role="img" aria-label="Obscured Community screenshot" hidden></canvas><div id="mp-image-status" class="mp-image-status">Waiting for the game…</div></div>
         <div id="mp-frame-controls" class="mp-round-tools" hidden>
           <button type="button" class="mp-button secondary" id="mp-prev-frame" aria-label="Previous screenshot">‹</button>

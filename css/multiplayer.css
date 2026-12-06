@@ -130,3 +130,9 @@
 
 #mp-handicap-setting{grid-template-columns:1fr}
 #mp-handicap-players{margin:4px 0 0}
+
+.mp-duel-clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.mp-duel-clocks div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;border:1px solid #526079;border-radius:8px;padding:8px 12px}
+.mp-duel-clocks .mp-clock-active{border-color:#9dcaff;background:#253750}
+.mp-duel-clocks span{overflow-wrap:anywhere}
+.mp-duel-clocks strong{font-variant-numeric:tabular-nums;color:#cce2ff}

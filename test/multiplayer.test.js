@@ -343,7 +343,7 @@ test("Lobby settings are validated, shared with guests, and keep existing defaul
   await db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?")
     .bind(JSON.stringify(state),BASE,host.code,row.version).run();
   const old=await call(db,{...host,action:"state"});
-  assert.deepEqual(old.room.settings,{winCondition:"rounds",targetScore:10,rounds:10,duration:90,survivalLives:3,survivalTime:15,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,memeReroll:false,memeRerollLimit:3,drawingRounds:3,drawingTime:60,decreasingTime:false});
+  assert.deepEqual(old.room.settings,{winCondition:"rounds",targetScore:10,rounds:10,duration:90,wrongGuessLock:3,survivalLives:3,survivalTime:15,memeRounds:3,captionTime:90,memeFrames:1,sameMemeFrames:false,memeReroll:false,memeRerollLimit:3,drawingRounds:3,drawingTime:60,decreasingTime:false});
 });
 
 test("A custom Speed points goal ends exactly when that goal is reached",async()=>{
@@ -618,4 +618,94 @@ test("Joining as a third player clears the two-player handicap before the match"
   const started=await call(db,{...host,action:"start"});
   assert.equal(started.status,200);
   assert.equal(started.room.settings.handicap,undefined);
+});
+
+test("On the Clock hands off the same private frame, applies both penalties and settles at zero",async()=>{
+  const {db,host,guest,at,started}=await playing("onTheClock",{
+    clockTime:60,clockStartBonus:3,wrongGuessLock:4,clockWrongBonus:2,clockSameFrame:true,clockWatch:true
+  });
+  const state=await hidden(db,host.code,at);
+  const [starter,opponent]=state.clock.order[0]===state.host?[host,guest]:[guest,host];
+  const [first,second]=state.sequence;
+  const request={match:state.match,round:first.token};
+  assert.equal(started.room.settings.clockWatch,false);
+  assert.deepEqual(started.room.clock.remaining,[63000,60000]);
+  assert.equal(started.room.clock.startedAt,null);
+  assert.equal(allowedFrame(state,first.token,at,opponent.token),null);
+  assert.equal(allowedFrame(state,first.token,at,starter.token).episode,first.episode);
+  assert.equal(allowedFrame(state,second.token,at,starter.token),null);
+  assert.equal((await call(db,{...starter,...request,action:"guess",guess:first.episode},at)).outcome,undefined);
+  assert.equal((await call(db,{...opponent,...request,action:"clock-ready"},at)).room.clock.startedAt,null);
+  assert.equal((await call(db,{...opponent,action:"state"},at)).spectatorRound,null);
+  const ready=await call(db,{...starter,...request,action:"clock-ready"},at+1000);
+  assert.equal(ready.room.clock.startedAt,at+1000);
+  assert.equal(ready.room.clock.deadline,at+64000);
+  const wrong=await call(db,{...starter,...request,action:"guess",guess:second.episode},at+2000);
+  assert.deepEqual(wrong.outcome,{correct:false,skipped:false});
+  assert.equal(wrong.me.cooldownUntil,at+6000);
+  assert.deepEqual(wrong.room.clock.remaining,[63000,62000]);
+  const locked=await call(db,{...starter,...request,action:"guess",guess:second.episode},at+3000);
+  assert.equal(locked.outcome,undefined);
+  assert.deepEqual(locked.room.clock.remaining,[63000,62000]);
+  const solved=await call(db,{...starter,...request,action:"guess",guess:first.episode},at+6000);
+  assert.equal(solved.outcome.correct,true);
+  assert.equal(solved.round,null);
+  assert.equal(solved.room.clock.lastGuess,undefined);
+  assert.deepEqual(solved.room.clock.remaining,[58000,62000]);
+  const next=await call(db,{...opponent,action:"state"},at+6500);
+  assert.equal(next.round.token,first.token);
+  assert.equal(next.room.clock.startedAt,null);
+  assert.equal(next.prefetch.length,0);
+  const opponentReady=await call(db,{...opponent,...request,action:"clock-ready"},at+7000);
+  const deadline=opponentReady.room.clock.deadline;
+  for(const player of [host,guest])await call(db,{...player,action:"state"},deadline-30000);
+  const expired=await call(db,{...opponent,...request,action:"guess",guess:first.episode},deadline);
+  assert.equal(expired.room.phase,"finished");
+  assert.deepEqual(expired.room.winners,[next.room.clock.order[0]]);
+  assert.deepEqual(expired.room.clock.remaining,[58000,0]);
+  assert.equal((await hidden(db,host.code,deadline)).phase,"finished");
+
+  await call(db,{...host,action:"reset"},deadline);
+  const replay=await call(db,{...host,action:"start"},deadline);
+  assert.deepEqual(replay.room.clock.order,next.room.clock.order.slice().reverse());
+});
+
+test("On the Clock spectating shares the live guess, and the next player gets a different frame",async()=>{
+  const {db,host,guest,at}=await playing("onTheClock",{clockWatch:true});
+  const state=await hidden(db,host.code,at);
+  const [starter,opponent]=state.clock.order[0]===state.host?[host,guest]:[guest,host];
+  const [first,second]=state.sequence;
+  const request={match:state.match,round:first.token};
+  await call(db,{...starter,...request,action:"clock-ready"},at);
+  await call(db,{...starter,...request,action:"guess",guess:second.episode},at+1000);
+  const watch=await call(db,{...opponent,action:"state"},at+1000);
+  assert.equal(watch.round,null);
+  assert.equal(watch.spectatorRound.token,first.token);
+  assert.equal(watch.room.clock.lastGuess.episode,second.episode);
+  assert.equal(watch.room.clock.lastGuess.correct,false);
+  const live=await hidden(db,host.code,at+1000);
+  assert.ok(allowedFrame(live,first.token,at+1000,opponent.token));
+  assert.equal(allowedFrame(live,first.token,at+1000),null);
+  await call(db,{...starter,...request,action:"guess",guess:first.episode},at+4000);
+  const next=await call(db,{...opponent,action:"state"},at+4000);
+  assert.equal(next.round.token,second.token);
+  const loadTimeout=await call(db,{...starter,action:"state"},next.room.clock.deadline);
+  assert.equal(loadTimeout.room.clock.reason,"loading");
+  assert.deepEqual(loadTimeout.room.winners,[watch.room.clock.order[0]]);
+});
+
+test("On the Clock caps lobbies at two and Speed can turn off the wrong guess lock",async()=>{
+  const {db,host}=await lobby("onTheClock");
+  const extra={action:"join",code:host.code,name:"Third"};
+  assert.equal((await call(db,extra)).status,409);
+  await call(db,{...host,action:"settings",mode:"onTheClock",visibility:"public",settings:{}});
+  assert.equal((await call(db,{action:"list"})).rooms.length,0);
+  const speed=await playing("speed",{wrongGuessLock:0});
+  const state=await hidden(speed.db,speed.host.code,speed.at);
+  const [first,second]=state.sequence;
+  const request={...speed.host,action:"guess",match:state.match,round:first.token};
+  const wrong=await call(speed.db,{...request,guess:second.episode},speed.at);
+  assert.equal(wrong.outcome.correct,false);
+  assert.equal(wrong.me.cooldownUntil,speed.at);
+  assert.equal((await call(speed.db,{...request,guess:first.episode},speed.at)).outcome.correct,true);
 });
