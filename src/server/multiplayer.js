@@ -18,6 +18,9 @@ const SPEED_REVEAL_MS=500;
 const SURVIVAL_REVEAL_MS=3000;
 const sharedRound=s=>s.mode==="speed"||s.mode==="survival";
 const guessModes=new Set(["speed","timeAttack","survival"]);
+const handicapPresets=new Set(["normal","hard","four"]);
+const handicapFor=(s,p)=>s.settings?.handicap?.find(entry=>entry.playerId===p.id)?.preset;
+const handicapMatches=(entries,players)=>players.length===2&&players.every(p=>entries.some(entry=>entry.playerId===p.id));
 const guessConfig=s=>s.settings?.guess;
 const finiteSequence=s=>guessConfig(s)?.features.once;
 const survivors=s=>s.players.filter(p=>!p.left&&p.lives>0);
@@ -25,7 +28,7 @@ class GameError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
 function requireThat(condition,message,status=400){if(!condition)throw new GameError(message,status);}
-function settingsFrom(input={},mode){
+function settingsFrom(input={},mode,players=[]){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
   const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,
@@ -53,6 +56,13 @@ function settingsFrom(input={},mode){
       throw new GameError(error.message);
     }
   }
+  if(input.handicap!=null){
+    requireThat(guessModes.has(mode)&&!settings.guess?.format,"Handicap Mode is only available for episode guessing.");
+    requireThat(Array.isArray(input.handicap)&&input.handicap.length===2&&
+      input.handicap.every(entry=>entry&&handicapPresets.has(entry.preset))&&handicapMatches(input.handicap,players),
+      "Choose Handicap Mode settings for the two connected players.");
+    settings.handicap=input.handicap.map(({playerId,preset})=>({playerId,preset}));
+  }
   return settings;
 }
 const settingsFor=s=>({...settingsFrom(),...s.settings});
@@ -65,7 +75,7 @@ function ensureBuffer(s){
   if(finiteSequence(s))return;
   const index=sharedRound(s)?s.index:Math.max(0,...s.players.map(p=>p.index));
   while(s.sequence.length<=index+PREFETCH_COUNT){
-    const more=sequence(guessConfig(s));
+    const more=sequence(s);
     if(more.length>1&&more[0].episode&&more[0].episode===s.sequence.at(-1)?.episode)[more[0],more[1]]=[more[1],more[0]];
     s.sequence.push(...more);
   }
@@ -134,7 +144,9 @@ export async function loadRoom(db,code,at=Date.now()){
 }
 function player(name,at){return {id:crypto.randomUUID(),token:crypto.randomUUID(),name,score:0,index:0,cooldownUntil:0,lastSeen:at,left:false};}
 function online(p,at){return !p.left&&at-p.lastSeen<OFFLINE;}
-function sequence(config){
+function sequence(s){
+  const config=guessModes.has(s.mode)?guessConfig(s):undefined;
+  const four=s.settings.handicap?s.settings.handicap.some(entry=>entry.preset==="four"):config?.features.four;
   if(config?.format){
     const sampler={config,cooldown:[]};
     return Array.from({length:PREFETCH_COUNT+1},()=>{
@@ -148,7 +160,7 @@ function sequence(config){
     const [frame,...additional]=chooseFrames(episode,f?.three,f?.endTags,f?.noEndTags);
     return {episode,frame,token:crypto.randomUUID(),
       ...(additional.length?{additional:additional.map(frame=>({episode,frame,token:crypto.randomUUID()}))}:{}),
-      ...(f?.four?{distractors:shuffled(pool.filter(id=>id!==episode)).slice(0,f.hideSolved?pool.length:3),choicePosition:secureRandomInt(4)}:{})};
+      ...(four?{distractors:shuffled(pool.filter(id=>id!==episode)).slice(0,f.hideSolved?pool.length:3),choicePosition:secureRandomInt(4)}:{})};
   });
 }
 function choicesFor(round,p){
@@ -248,6 +260,7 @@ function start(s,at){
   const ready=s.players.filter(p=>online(p,at));
   requireThat(ready.length>=2,"At least two connected players are needed.");
   const settings=settingsFor(s);
+  if(settings.handicap&&!handicapMatches(settings.handicap,ready))delete settings.handicap;
   for(const p of s.players){
     p.left=!ready.includes(p);p.score=0;p.index=0;p.cooldownUntil=0;
     delete p.survivalCorrect;
@@ -257,7 +270,7 @@ function start(s,at){
   }
   s.settings=settings;s.speedHistory=[];s.survivalHistory=[];
   s.phase="playing";s.match=crypto.randomUUID();
-  s.sequence=s.mode==="memeBattle"?[]:sequence(guessModes.has(s.mode)?settings.guess:undefined);
+  s.sequence=s.mode==="memeBattle"?[]:sequence(s);
   if(isDrawing(s)){
     s.sequence=s.sequence.slice(0,ready.length);s.startsAt=at;s.endsAt=at+3600000;s.winners=[];s.last=null;
     s.drawing=createDrawingGame(ready.map(p=>p.id),s.sequence,{...s.settings,mode:s.mode},at);return;
@@ -291,7 +304,8 @@ function roundAt(s,index,p){
   if(frame.timeline)round.timeline=frame.timeline.map(item=>imageLink(s,item.token));
   if(frame.additional)round.images=[imageLink(s,frame.token),...frame.additional.map(item=>imageLink(s,item.token))];
   if(!p)return round;
-  if(frame.distractors)round.choices=choicesFor(frame,p);
+  const preset=handicapFor(s,p);
+  if(preset?preset==="four":frame.distractors)round.choices=choicesFor(frame,p);
   if(guessConfig(s)?.features.reveal)round.stage=p.reveal?.token===frame.token?p.reveal.stage:1;
   return round;
 }
@@ -321,6 +335,7 @@ function snapshot(row,p,at,extra={}){
   const s=row.state;
   const index=sharedRound(s)?s.index:p.index;
   const settings=settingsFor(s);
+  const preset=handicapFor(s,p);
   const running=s.phase==="playing"&&(s.endsAt===null||at<s.endsAt);
   const round=current(s,p,at);
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
@@ -333,6 +348,7 @@ function snapshot(row,p,at,extra={}){
     ...(s.mode==="speed"?{speedHistory:publicRoundHistory(s,s.speedHistory)}:{}),
     ...(s.mode==="survival"?{survivalHistory:publicRoundHistory(s,s.survivalHistory)}:{})},
     me:{id:p.id,...(p.accountId?{account:true}:{}),...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
+      ...(preset?{numbersOnly:preset==="hard"}:{}),
       ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
     round,pendingRound:running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
     prefetch:running&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
@@ -413,7 +429,7 @@ async function perform(db,input,at,upload,account){
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
       p=player(name,at);
       if(account)p.accountId=account.id;
-      s.players.push(p);changed=true;
+      s.players.push(p);delete s.settings.handicap;changed=true;
     }
     requireThat(p,"Your lobby session is unavailable. Join again.",403);
     if(input.action==="join")extra.credentials={token:p.token};
@@ -424,11 +440,12 @@ async function perform(db,input,at,upload,account){
       case "mode":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
+        if(s.mode!==input.mode)delete s.settings.handicap;
         s.mode=input.mode;changed=true;break;
       case "settings":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
-        s.settings=settingsFrom(input.settings,input.mode);s.mode=input.mode;
+        s.settings=settingsFrom(input.settings,input.mode,s.players.filter(member=>online(member,at)));s.mode=input.mode;
         if(input.visibility!==undefined)s.visibility=lobbyVisibility(input.visibility);
         if(input.password!==undefined){
           if(updatedPassword===undefined)updatedPassword=await newLobbyPassword(input.password);
@@ -449,6 +466,7 @@ async function perform(db,input,at,upload,account){
       case "reset":
         hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
         s.players=s.players.filter(p=>!p.left);
+        if(s.settings.handicap&&!handicapMatches(s.settings.handicap,s.players))delete s.settings.handicap;
         for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
         s.phase="waiting";s.sequence=[];s.speedHistory=[];s.survivalHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
@@ -512,6 +530,7 @@ async function perform(db,input,at,upload,account){
         drawingWrite=drawingAction(s,p,input,upload,at);changed=true;break;
       case "leave":{
         p.left=true;changed=true;
+        if(s.phase==="waiting")delete s.settings.handicap;
         const remaining=s.players.filter(p=>!p.left);
         if(!remaining.length)s.phase="closed";
         else{

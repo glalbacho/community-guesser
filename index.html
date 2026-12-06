@@ -301,6 +301,18 @@
             <label id="mp-decreasing-option" class="mp-checkbox" hidden><input id="mp-decreasing-time" type="checkbox" disabled> Shorten the drawing time each round</label>
           </div>
         </div>
+        <fieldset id="mp-handicap-setting" class="mp-advanced-options" hidden>
+          <legend>Handicap Mode</legend>
+          <label><input id="mp-handicap-enabled" type="checkbox"> Use different guessing rules for each player</label>
+          <div id="mp-handicap-players" class="mp-settings-grid" hidden>
+            <div class="select-field"><label for="mp-handicap-1"><strong id="mp-handicap-name-1">Player 1</strong></label><select data-site-select id="mp-handicap-1">
+              <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
+            </select></div>
+            <div class="select-field"><label for="mp-handicap-2"><strong id="mp-handicap-name-2">Player 2</strong></label><select data-site-select id="mp-handicap-2">
+              <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
+            </select></div>
+          </div>
+        </fieldset>
         <details id="mp-advanced" class="mp-advanced">
           <summary>Advanced settings</summary>
           <button type="button" class="mp-button secondary" id="mp-use-custom" hidden>Use my Custom Game settings</button>
@@ -341,6 +353,7 @@
         <div id="mp-mode-setting" class="mp-mode-setting mp-mode-field"><label for="mp-mode">Game mode</label><select data-site-select id="mp-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
         <button id="mp-edit-settings" type="button" class="mp-button secondary" hidden>Edit settings</button>
         <p id="mp-rules" class="mp-rules"></p>
+        <p id="mp-handicap-summary" class="mp-rules" hidden></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
         <p id="mp-survival-reveal" class="mp-rules" role="status" hidden></p>

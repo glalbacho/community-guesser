@@ -25,6 +25,9 @@
   const isGuessGame=mode=>["speed","timeAttack","survival"].includes(mode);
   const advanced=$("mp-advanced"),gameType=$("mp-game-type");
   const useCustom=$("mp-use-custom");
+  const handicapEnabled=$("mp-handicap-enabled"),handicapSetting=$("mp-handicap-setting");
+  const handicapInputs=[$("mp-handicap-1"),$("mp-handicap-2")];
+  const handicapLabels={normal:"Normal",hard:"Hard Mode",four:"Four Choices"};
   const seasons=[1,2,3,4,5,6];
   const features=["four","numbers","endTags","noEndTags","three","reveal","distort","once","hideSolved"];
   const featureInput=key=>$("mp-feature-"+key);
@@ -32,6 +35,7 @@
   const previousFrame=$("mp-prev-frame"),nextFrame=$("mp-next-frame"),revealMore=$("mp-reveal-more");
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
   let configuring=false, editing=false, historyMatch=null, historyCount=0;
+  let handicapPlayers=[];
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
   let nextPollAllowed=0;
@@ -53,7 +57,7 @@
     }});
   const credentialKey=room=>"community-guesser-mp-member-v1:"+room;
   const label=id=>byId[id]?id+" "+byId[id].title:id;
-  const guessLabel=id=>state?.room.settings.guess?.features.numbers?id:label(id);
+  const guessLabel=id=>(state?.me.numbersOnly??state?.room.settings.guess?.features.numbers)?id:label(id);
   const answerLabel=answer=>[answer.answer&&label(answer.answer),answer.order].filter(Boolean).join(" · ");
   const now=()=>Date.now()+offset;
   const routeCode=()=>window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase()||"";
@@ -167,6 +171,7 @@
   }
   function render(){
     const s=state?.room;
+    updateHandicapDraft();
     $("mp-remove-password-label").hidden=!editing||!s?.locked;
     entrance.hidden=!!s||configuring;createSettings.hidden=!configuring;roomPanel.hidden=!s||configuring&&!editing;
     if(!s){gamePanel.hidden=true;window.COMMUNITY_SELECTS?.close(mode);memeUI.clear();drawingUI.clear();return;}
@@ -188,6 +193,10 @@
       :s.mode==="memeBattle"?settings.memeRounds+" round"+(settings.memeRounds===1?"":"s")+" · "+settings.captionTime+" seconds to create · "+(settings.memeFrames===4?"four-frame comic":"single frame")+" · "+(settings.sameMemeFrames?"same starting frames":"different starting frames")+(settings.memeReroll?" · "+settings.memeRerollLimit+" rerolls per round":"")+"."
       :isDrawing(s.mode)?settings.drawingRounds+(s.mode==="telephone"?" turns":" drawing rounds")+" · "+settings.drawingTime+" seconds"+(s.mode==="copyFrame"&&settings.decreasingTime?" at the start":" per turn")+(s.mode==="drawGuess"?" · Guess the episode at the end.":".")
       :settings.duration+" seconds · same screenshots in the same order · wrong answers and skips lock you for 3 seconds.";
+    const handicapSummary=$("mp-handicap-summary");
+    handicapSummary.hidden=!settings.handicap;
+    handicapSummary.textContent=settings.handicap?"Handicap Mode · "+settings.handicap.map(({playerId,preset})=>
+      s.players.find(p=>p.id===playerId)?.name+" — "+handicapLabels[preset]).join(" · "):"";
     const historyPanel=$("mp-speed-history"), historyList=$("mp-history-list"), history=s.speedHistory||s.survivalHistory||[];
     historyPanel.hidden=!history.length;
     if(historyMatch!==s.match||historyCount>history.length){
@@ -519,6 +528,27 @@
     timer=setInterval(pollOnInterval,1000);clockTimer=setInterval(updateClock,100);
     render();
   }
+  function updateHandicapDraft(){
+    const players=editing&&canEditLobby()?state.room.players.filter(p=>p.online&&!p.left):[];
+    if(players.length!==handicapPlayers.length||players.some((p,i)=>p.id!==handicapPlayers[i].id)){
+      handicapPlayers=players;
+      const saved=state?.room.settings.handicap;
+      handicapEnabled.checked=players.length===2&&!!saved;
+      handicapInputs.forEach((select,i)=>{
+        const player=players[i];
+        $("mp-handicap-name-"+(i+1)).textContent=player?.name||"Player "+(i+1);
+        select.value=saved?.find(entry=>entry.playerId===player?.id)?.preset??"normal";
+      });
+    }
+    const episodeGuessing=isGuessGame(createMode.value)&&!gameType.value;
+    handicapSetting.hidden=!(editing&&episodeGuessing&&players.length===2);
+    handicapEnabled.disabled=handicapSetting.hidden;
+    const enabled=!handicapEnabled.disabled&&handicapEnabled.checked;
+    $("mp-handicap-players").hidden=!enabled;
+    for(const select of handicapInputs)select.disabled=!enabled;
+    for(const key of ["four","numbers"])featureInput(key).disabled=!episodeGuessing||enabled;
+    window.COMMUNITY_SELECTS?.sync(...handicapInputs);
+  }
   function updateDraftSettings(){
     const selectedMode=createMode.value;
     const speed=selectedMode==="speed",timed=selectedMode==="timeAttack",meme=selectedMode==="memeBattle";
@@ -551,6 +581,7 @@
     const hideSolved=enabled&&!format&&featureInput("once").checked;
     $("mp-hide-solved").hidden=!hideSolved;
     featureInput("hideSolved").disabled=!hideSolved;
+    updateHandicapDraft();
     window.COMMUNITY_SELECTS?.sync(createMode,visibility,winCondition,gameType,$("mp-meme-frames"));
   }
   function loadGuessSettings(config){
@@ -596,6 +627,7 @@
   $("mp-setup-back").addEventListener("click",()=>{
     configuring=false;editing=false;report("");render();
   });
+  handicapEnabled.addEventListener("change",updateDraftSettings);
   createMode.addEventListener("change",updateDraftSettings);
   gameType.addEventListener("change",updateDraftSettings);
   useCustom.addEventListener("click",()=>{
@@ -613,15 +645,18 @@
     const speed=createMode.value==="speed";
     const action=editing?"settings":"create";
     const password=removePassword.checked?"":lobbyPassword.value||undefined;
+    const handicap=handicapEnabled.checked&&!handicapEnabled.disabled?handicapPlayers.map((player,i)=>({
+      playerId:player.id,preset:handicapInputs[i].value
+    })):null;
     const guess=isGuessGame(createMode.value)?{
       seasons:seasons.filter(season=>$("mp-season-"+season).checked),format:gameType.value,
-      features:Object.fromEntries(features.map(key=>[key,!featureInput(key).disabled&&featureInput(key).checked]))
+      features:Object.fromEntries(features.map(key=>[key,(!featureInput(key).disabled||handicap&&["four","numbers"].includes(key))&&featureInput(key).checked]))
     }:null;
     if(guess&&!guess.seasons.length){advanced.open=true;report("Choose at least one season.",true);$("mp-season-1").focus();return;}
     mutate(action,{name:name.value,mode:createMode.value,visibility:visibility.value||"private",password,settings:{winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
-      ...(guess?{guess}:{}),
+      ...(guess?{guess}:{}),...(handicap?{handicap}:{}),
       ...(createMode.value==="survival"?{survivalLives:Number($("mp-survival-lives").value),survivalTime:Number($("mp-survival-time").value)}:{}),
       ...(createMode.value==="memeBattle"?{memeRounds:Number($("mp-meme-rounds").value),captionTime:Number($("mp-caption-time").value),memeFrames:Number($("mp-meme-frames").value),sameMemeFrames:!!$("mp-meme-shared").checked,
         memeReroll:!!$("mp-meme-reroll-enabled").checked,memeRerollLimit:$("mp-meme-reroll-limit").disabled?3:Number($("mp-meme-reroll-limit").value)}:{}),

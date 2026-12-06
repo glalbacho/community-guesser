@@ -577,3 +577,45 @@ test("Generated gag names can be reused intact when entering another lobby", asy
   assert.equal(next.status,200);
   assert.equal(next.room.players[0].name,"Pierce - That's Nice");
 });
+
+test("Only the host can configure a handicap for the two connected episode guessers",async()=>{
+  const {db,host,guest,created,joined}=await lobby("timeAttack");
+  const handicap=[{playerId:created.me.id,preset:"hard"},{playerId:joined.me.id,preset:"four"}];
+  const edit={action:"settings",mode:"timeAttack",settings:{handicap,guess:{seasons:[6],features:{numbers:true,four:true}}}};
+  assert.equal((await call(db,{...guest,...edit})).status,403);
+  assert.equal((await call(db,{...host,...edit,settings:{handicap,guess:{format:"episodeTimeline"}}})).status,400);
+  assert.equal((await call(db,{...host,...edit,settings:{handicap:[handicap[0],handicap[0]]}})).status,400);
+  assert.deepEqual((await call(db,{...host,...edit})).room.settings.handicap,handicap);
+  const started=await call(db,{...host,action:"start"});
+  const at=started.room.startsAt;
+  const a=await call(db,{...host,action:"state"},at),b=await call(db,{...guest,action:"state"},at);
+  const s=await hidden(db,host.code,at);
+  assert.equal(a.round.token,b.round.token);
+  assert.equal(a.me.numbersOnly,true);
+  assert.equal(b.me.numbersOnly,false);
+  assert.equal(a.round.choices,undefined);
+  assert.equal(b.round.choices.length,4);
+  assert.ok(b.round.choices.includes(s.sequence[0].episode));
+  assert.ok(b.prefetch.every(round=>!round.choices));
+  const unlisted=s.sequence.find(round=>!b.round.choices.includes(round.episode)).episode;
+  const answer={action:"guess",match:s.match,round:a.round.token};
+  assert.equal((await call(db,{...guest,...answer,guess:unlisted},at)).status,400);
+  assert.equal((await call(db,{...host,...answer,guess:unlisted},at)).outcome.correct,false);
+  const correct=await call(db,{...guest,...answer,guess:s.sequence[0].episode},at);
+  assert.equal(correct.outcome.correct,true);
+  assert.equal(correct.round.choices.length,4);
+});
+
+test("Joining as a third player clears the two-player handicap before the match",async()=>{
+  const {db,host,created,joined}=await lobby();
+  const handicap=[{playerId:created.me.id,preset:"hard"},{playerId:joined.me.id,preset:"four"}];
+  const edit={...host,action:"settings",mode:"speed",settings:{handicap}};
+  assert.equal((await call(db,edit)).status,200);
+  const third=await call(db,{action:"join",code:host.code,name:"Third"});
+  assert.equal(third.status,200);
+  assert.equal(third.room.settings.handicap,undefined);
+  assert.equal((await call(db,edit)).status,400);
+  const started=await call(db,{...host,action:"start"});
+  assert.equal(started.status,200);
+  assert.equal(started.room.settings.handicap,undefined);
+});

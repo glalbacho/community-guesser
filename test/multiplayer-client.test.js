@@ -500,3 +500,29 @@ test("An invitation joins with a blank nickname and remembers the assigned ident
     assert.match(tag,/maxlength="64"/);
   }
 });
+
+test("A two-player lobby shows the host's Hard Mode and the guest's Four Choices in the same round",async()=>{
+  const h=await pair();
+  await h.host.event("mp-edit-settings","click");
+  assert.equal(h.host.node("mp-handicap-setting").hidden,false);
+  assert.equal(h.host.node("mp-handicap-name-1").textContent,"Host");
+  assert.equal(h.host.node("mp-handicap-name-2").textContent,"Guest");
+  h.host.node("mp-handicap-enabled").checked=true;
+  await h.host.event("mp-handicap-enabled","change");
+  h.host.node("mp-handicap-1").value="hard";
+  h.host.node("mp-handicap-2").value="four";
+  await h.host.event("mp-create-form","submit");
+  await h.host.event("mp-edit-settings","click");
+  assert.equal(h.host.node("mp-handicap-1").value,"hard");
+  assert.equal(h.host.node("mp-handicap-2").value,"four");
+  await h.host.event("mp-setup-back","click");
+  const s=await begin(h);
+  assert.equal(h.host.frame(),h.guest.frame());
+  assert.equal(h.host.node("mp-search").hidden,false);
+  assert.equal(h.guest.node("mp-search").hidden,true);
+  assert.equal(h.guest.node("mp-choices").children.length,4);
+  assert.match(h.guest.node("mp-choices").children[0].textContent,/^S\d\dE\d\d .+/);
+  h.host.node("mp-guess").value=s.sequence[0].episode;
+  await h.host.event("mp-guess","input");
+  assert.deepEqual(h.host.node("mp-suggestions").children.map(item=>item.textContent),[s.sequence[0].episode]);
+});

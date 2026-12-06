@@ -127,3 +127,6 @@
 .mp-history-images img{width:100%;aspect-ratio:16/9;object-fit:contain}
 
 .mp-mode-field{display:flex;flex-direction:column;gap:8px;font-size:13px;min-width:0}
+
+#mp-handicap-setting{grid-template-columns:1fr}
+#mp-handicap-players{margin:4px 0 0}
