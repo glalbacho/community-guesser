@@ -301,18 +301,6 @@
             <label id="mp-decreasing-option" class="mp-checkbox" hidden><input id="mp-decreasing-time" type="checkbox" disabled> Shorten the drawing time each round</label>
           </div>
         </div>
-        <fieldset id="mp-handicap-setting" class="mp-advanced-options" hidden>
-          <legend>Handicap Mode</legend>
-          <label><input id="mp-handicap-enabled" type="checkbox"> Use different guessing rules for each player</label>
-          <div id="mp-handicap-players" class="mp-settings-grid" hidden>
-            <div class="select-field"><label for="mp-handicap-1"><strong id="mp-handicap-name-1">Player 1</strong></label><select data-site-select id="mp-handicap-1">
-              <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
-            </select></div>
-            <div class="select-field"><label for="mp-handicap-2"><strong id="mp-handicap-name-2">Player 2</strong></label><select data-site-select id="mp-handicap-2">
-              <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
-            </select></div>
-          </div>
-        </fieldset>
         <details id="mp-advanced" class="mp-advanced">
           <summary>Advanced settings</summary>
           <button type="button" class="mp-button secondary" id="mp-use-custom" hidden>Use my Custom Game settings</button>
@@ -332,6 +320,18 @@
           <fieldset class="mp-advanced-options"><legend>Guessing</legend>
             <label><input id="mp-feature-four" type="checkbox"> Four Choices</label>
             <label><input id="mp-feature-numbers" type="checkbox"> Episode numbers only</label>
+          </fieldset>
+          <fieldset id="mp-handicap-setting" class="mp-advanced-options" hidden>
+            <legend>Handicap Mode</legend>
+            <label><input id="mp-handicap-enabled" type="checkbox"> Use different guessing rules for each player</label>
+            <div id="mp-handicap-players" class="mp-settings-grid" hidden>
+              <div class="select-field"><label for="mp-handicap-1"><strong id="mp-handicap-name-1">Player 1</strong></label><select data-site-select id="mp-handicap-1">
+                <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
+              </select></div>
+              <div class="select-field"><label for="mp-handicap-2"><strong id="mp-handicap-name-2">Player 2</strong></label><select data-site-select id="mp-handicap-2">
+                <option value="normal">Normal</option><option value="hard">Hard Mode</option><option value="four">Four Choices</option>
+              </select></div>
+            </div>
           </fieldset>
           <fieldset class="mp-advanced-options"><legend>Image mechanics</legend>
             <label><input id="mp-feature-endTags" type="checkbox"> End tags only</label>
