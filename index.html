@@ -538,8 +538,10 @@
             <button type="submit" class="mp-button">Search</button>
           </div>
         </form>
-        <p id="players-search-status" class="public-profile-note" role="status">Enter at least 2 characters to find a player.</p>
+        <button type="button" class="mp-button secondary players-directory-button" id="players-browse-all">Browse all profiles</button>
+        <p id="players-search-status" class="public-profile-note" role="status"></p>
         <ul id="players-search-results" class="players-search-results" aria-label="Matching players"></ul>
+        <button type="button" class="mp-button secondary players-directory-button" id="players-load-more" hidden>Load more profiles</button>
       </div>
     </section>
     <section id="profile-view" class="highscores-view public-profile" aria-label="Profile" hidden>
@@ -666,7 +668,7 @@
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
       <label>Avatar<select name="avatar"><option value="">My initials</option></select></label>
       <label>Favorite episode<select name="favoriteEpisode"><option value="">Choose an episode (optional)</option></select></label>
-      <label class="account-stat-sharing"><input type="checkbox" name="shareStats"> Show solo guess stats and my nemesis episode on my public profile</label>
+      <label class="account-stat-sharing"><input type="checkbox" name="shareStats" checked> Show solo guess stats and my nemesis episode on my public profile</label>
       <button class="primary-action" type="submit">Save profile</button>
     </form>
     <p id="account-message" role="status" aria-live="polite"></p>

@@ -273,6 +273,7 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
   const token = await sign();
   const otherToken = await sign({sub: "account-b"});
   const {profile: player} = await (await profile(db, token, "Abed")).json();
+  assert.equal(player.shareStats, true);
   const view = async viewer => (await call(publicProfileApi, db, "public-profile?id=" + player.profileId, {token: viewer})).json();
   await setup(db);
 
@@ -301,11 +302,12 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
 
   const expected = {attempts: 4, correct: 1, nemesis: {episode: answer, missed: 3, attempts: 4}};
   assert.deepEqual((await view(token)).stats, expected);
+  assert.deepEqual((await view()).stats, expected);
+  assert.deepEqual((await view(otherToken)).stats, expected);
+  await call(profileApi, db, "profile", {token, method: "PUT", data: {nickname: "Abed", shareStats: false}});
+  const {profile: renamed} = await (await profile(db, token, "Abed Nadir")).json();
+  assert.equal(renamed.shareStats, false);
   assert.equal((await view()).stats, null);
   assert.equal((await view(otherToken)).stats, null);
-  await call(profileApi, db, "profile", {token, method: "PUT", data: {nickname: "Abed", shareStats: true}});
-  assert.deepEqual((await view()).stats, expected);
-  await call(profileApi, db, "profile", {token, method: "PUT", data: {nickname: "Abed", shareStats: false}});
-  assert.equal((await view()).stats, null);
   assert.deepEqual((await view(token)).stats, expected);
 });

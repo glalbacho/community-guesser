@@ -70,6 +70,8 @@
 .players-search-results a{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #455b65;border-radius:12px;background:#283440;color:#e5edf5;text-decoration:none}
 .players-search-results a:hover{border-color:#afdccb;background:#32434b}
 .players-search-results .public-profile-avatar{width:44px;font-size:16px;border-radius:10px;flex-shrink:0}
+.players-directory-button{margin-top:12px}
+.players-directory-button[hidden]{display:none}
 .players-result-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
 .players-result-arrow{color:#afdccb}
 .profile-back-links{display:flex;flex-wrap:wrap;gap:12px}

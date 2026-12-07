@@ -170,7 +170,7 @@ function openAccount(edit = false) {
     nicknameInput.value = profile?.nickname || "";
     favoriteEpisodeInput.value = profile?.favoriteEpisode || "";
     avatarInput.value = profile?.avatar || "";
-    shareStatsInput.checked = profile?.shareStats === true;
+    shareStatsInput.checked = profile?.shareStats ?? true;
   }
   render();
   if (!dialog.open) dialog.showModal();

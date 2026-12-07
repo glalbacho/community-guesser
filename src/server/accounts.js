@@ -81,16 +81,17 @@ export async function saveProfile(db, accountId, value, {favoriteEpisode, avatar
     throw new AccountError(`Use a nickname of 1–${MAX_NICKNAME_LENGTH} characters with letters, numbers, spaces or _ . ' -.`, 400);
   }
   await setupProfiles(db);
+  const sharingPreference = shareStats === undefined ? null : shareStats ? "1" : "0";
   await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,avatar,share_stats)
     VALUES (?,?,?,?,?,?)
     ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,
       public_id=COALESCE(cg_profiles.public_id,excluded.public_id),
       favorite_episode=CASE WHEN ? THEN excluded.favorite_episode ELSE cg_profiles.favorite_episode END,
       avatar=CASE WHEN ? THEN excluded.avatar ELSE cg_profiles.avatar END,
-      share_stats=COALESCE(excluded.share_stats,cg_profiles.share_stats)`)
+      share_stats=COALESCE(?,cg_profiles.share_stats)`)
     .bind(accountId, nickname, crypto.randomUUID(), favoriteEpisode ?? null, avatar ?? null,
-      shareStats === undefined ? null : shareStats ? "1" : "0",
-      Number(favoriteEpisode !== undefined), Number(avatar !== undefined)).run();
+      sharingPreference ?? "1", Number(favoriteEpisode !== undefined), Number(avatar !== undefined),
+      sharingPreference).run();
   return readProfile(db, accountId);
 }
 
