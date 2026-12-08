@@ -271,13 +271,18 @@
         </div>
       </div>
       <form id="mp-create-form" class="mp-card mp-create-settings" hidden>
-        <h3>Lobby settings</h3>
+        <h3 id="mp-setup-title">Lobby settings</h3>
+        <button id="mp-challenge-signin" type="button" class="mp-button secondary" data-open-account aria-haspopup="dialog" hidden>Sign in to challenge</button>
         <div class="mp-settings-grid">
           <label for="mp-name">Your nickname (optional)<input id="mp-name" maxlength="64" autocomplete="nickname" placeholder="Nickname"></label>
           <div class="select-field mp-visibility-field"><label for="mp-visibility">Visibility</label><select data-site-select id="mp-visibility"><option value="private">Private (invite only)</option><option value="public">Public (listed)</option></select></div>
           <label for="mp-create-password"><span id="mp-password-label">Lobby password (optional)</span><input id="mp-create-password" type="password" maxlength="64" autocomplete="new-password"></label>
           <label id="mp-remove-password-label" hidden><input id="mp-remove-password" type="checkbox"> Remove lobby password</label>
           <div class="mp-mode-field"><label for="mp-create-mode">Game mode</label><select data-site-select id="mp-create-mode"><optgroup label="Standard Games"><option value="speed">Speed</option><option value="onTheClock">On the Clock</option><option value="timeAttack">Time Attack</option><option value="survival">Survival Battle</option></optgroup><optgroup label="Meme Game"><option value="memeBattle">Make it a Meme</option></optgroup><optgroup label="Drawing Games"><option value="copyFrame">Copy the Frame</option><option value="telephone">Telephone</option><option value="drawGuess">Draw &amp; Guess</option></optgroup></select></div>
+          <div id="mp-ranked-setting" class="mp-ranked-setting" hidden>
+            <label class="mp-checkbox"><input id="mp-ranked" type="checkbox" aria-describedby="mp-ranked-rules"> Ranked Speed</label>
+            <p id="mp-ranked-rules" class="mp-rules"></p>
+          </div>
           <div id="mp-speed-settings" class="mp-settings-grid">
             <div class="select-field mp-win-condition-field"><label for="mp-win-condition">Game ends</label><select data-site-select id="mp-win-condition"><option value="rounds">After a fixed number of rounds</option><option value="points">First to the points goal</option></select></div>
             <label for="mp-goal-limit"><span id="mp-goal-title">Number of rounds</span><input id="mp-goal-limit" type="number" min="1" max="100" step="1" value="10" required></label>
@@ -366,6 +371,7 @@
         <p id="mp-handicap-summary" class="mp-rules" hidden></p>
         <ol id="mp-players" class="mp-players" aria-label="Players and scores"></ol>
         <div id="mp-result" class="mp-result" role="status" hidden></div>
+        <p id="mp-rating-result" class="mp-rules" hidden></p>
         <p id="mp-survival-reveal" class="mp-rules" role="status" hidden></p>
         <details id="mp-speed-history" class="mp-speed-history" hidden><summary>Round history <span id="mp-history-count"></span></summary><ol id="mp-history-list"></ol></details>
         <div class="mp-actions"><button id="mp-start" type="button" class="mp-button">Start game</button><button id="mp-reset" type="button" class="mp-button" hidden>Back to lobby</button><button id="mp-leave" type="button" class="mp-button secondary">Leave lobby</button></div>
@@ -521,6 +527,11 @@
           <ul id="highscores-one110-finishers" class="one110-hall-list" aria-label="Latest finishers" hidden></ul>
         </div>
       </section>
+      <section id="speed-rankings" class="highscores-group speed-rankings" aria-labelledby="speed-rankings-title">
+        <h3 id="speed-rankings-title">Speed rankings</h3>
+        <p id="speed-rankings-status" class="highscores-status" role="status"></p>
+        <ol id="speed-rankings-list" class="public-profile-scores"></ol>
+      </section>
       <p id="highscores-status" class="highscores-status" role="status" aria-live="polite"></p>
       <div id="highscores-groups" class="highscores-groups"></div>
       <button type="button" id="highscores-refresh" class="highscores-refresh">Refresh rankings</button>
@@ -555,7 +566,10 @@
               <h2 id="public-profile-title" tabindex="-1"></h2>
             </div>
           </div>
-          <button type="button" class="mp-button secondary" id="public-profile-edit" aria-haspopup="dialog" hidden>Edit profile</button>
+          <div class="profile-header-actions">
+            <button type="button" class="mp-button secondary" id="public-profile-edit" aria-haspopup="dialog" hidden>Edit profile</button>
+            <button type="button" class="mp-button secondary" id="profile-speed-challenge" hidden>Challenge to Speed</button>
+          </div>
         </div>
         <p id="public-profile-status" class="public-profile-status" role="status"></p>
         <div class="public-profile-content" id="public-profile-content" hidden>
@@ -582,6 +596,28 @@
               <div><dt>Correct</dt><dd id="public-profile-correct"></dd></div>
               <div><dt>Accuracy</dt><dd id="public-profile-accuracy"></dd></div>
             </dl>
+          </section>
+          <section id="public-profile-speed" class="public-profile-section" aria-labelledby="public-profile-speed-title" hidden>
+            <div class="profile-speed-heading">
+              <h3 id="public-profile-speed-title">Ranked Speed</h3>
+              <a class="ranking-profile-link" href="#/highscores/speed" id="profile-speed-rankings">Speed rankings</a>
+            </div>
+            <p id="public-profile-speed-note" class="public-profile-note" hidden></p>
+            <dl class="public-profile-stats profile-speed-stats">
+              <div><dt>Rating</dt><dd id="profile-speed-rating"></dd></div>
+              <div><dt>Peak</dt><dd id="profile-speed-peak"></dd></div>
+              <div><dt>Matches</dt><dd id="profile-speed-games"></dd></div>
+              <div><dt>Wins</dt><dd id="profile-speed-wins"></dd></div>
+              <div><dt>Draws</dt><dd id="profile-speed-draws"></dd></div>
+              <div><dt>Losses</dt><dd id="profile-speed-losses"></dd></div>
+              <div><dt>Win rate</dt><dd id="profile-speed-win-rate"></dd></div>
+            </dl>
+            <figure class="profile-speed-history">
+              <figcaption id="profile-speed-history-label">Rating history</figcaption>
+              <canvas id="profile-speed-chart" width="720" height="180" role="img"></canvas>
+            </figure>
+            <h4>Recent ranked matches</h4>
+            <ol id="profile-speed-matches" class="public-profile-scores profile-speed-matches"></ol>
           </section>
           <section id="public-profile-records" class="public-profile-section" aria-labelledby="public-profile-records-title" hidden>
             <h3 id="public-profile-records-title">Current Top 3 records</h3>
@@ -674,7 +710,7 @@
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices and solo episode guess totals in Cloudflare D1. Your nickname, initials, favorite episode and leaderboard records are public. Other players can see your guess stats when you turn on sharing.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, solo episode guess totals and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records and ranked Speed results are public. Other players can see your solo guess stats when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

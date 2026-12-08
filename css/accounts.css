@@ -51,6 +51,16 @@
 .public-profile-stats dd{margin:4px 0 0;font-size:clamp(17px,4vw,26px);font-weight:750;line-height:1.15;overflow-wrap:anywhere}
 .public-profile-scores li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px}
 .public-profile-scores strong{color:#fae3b2;white-space:nowrap}
+.profile-header-actions{display:flex;flex-wrap:wrap;gap:8px}
+.profile-speed-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+.profile-speed-stats{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
+.profile-speed-history{margin:16px 0;padding:12px;border:1px solid #45566b;border-radius:10px;background:#283440}
+.profile-speed-history canvas{display:block;width:100%;height:auto;margin-top:8px}
+.profile-speed-matches,.speed-rankings .public-profile-scores{grid-template-columns:1fr}
+.profile-speed-matches time{color:#c8d3e4;font-size:12px}
+.profile-speed-matches .speed-rating-gain{color:#afdccb}
+.profile-speed-matches .speed-rating-loss{color:#ffb6b3}
+.speed-rankings{margin-top:24px;scroll-margin-top:16px}
 .public-profile [hidden]{display:none}
 .ranking-profile-link{color:#c8deff;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 .ranking-profile-link:hover{color:#fff}

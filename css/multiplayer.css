@@ -37,6 +37,8 @@
 @media(max-width:650px){.mp-meme-editor,.mp-meme-gallery{grid-template-columns:1fr}.mp-meme-heading h3{font-size:18px}}
 
 .mp-settings-grid .mp-checkbox{flex-direction:row;align-items:center;grid-column:1/-1}
+.mp-ranked-setting{grid-column:1/-1;padding:12px;border:1px solid #45566b;border-radius:10px}
+.mp-ranked-setting .mp-rules{margin:6px 0 0}
 .mp-checkbox input{width:19px;height:19px}
 .mp-meme-gallery.mp-meme-presentation{grid-template-columns:minmax(0,560px);justify-content:center}
 .mp-meme-entry-status{margin:8px 0 0;font-size:13px;color:#c5d2e5}

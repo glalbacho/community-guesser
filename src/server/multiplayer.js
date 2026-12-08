@@ -7,9 +7,13 @@ import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResult
 import {DRAWING_TTL, validDrawing, setupDrawingStorage, writeDrawing, drawingMatchStorage, cleanupDrawings} from "./drawing-storage.js";
 
 import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,completeClockTurn,expireClock,publicClock} from "./on-the-clock.js";
+import {prepareSpeedResult} from "./speed-ratings.js";
+import {isPublicProfileId} from "./accounts.js";
 
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
 const isClock=s=>s.mode==="onTheClock";
+const isRankedSpeed=s=>s.mode==="speed"&&s.settings?.ranked===true;
+const rankedActive=s=>s.players.filter(p=>s.rankedPlayers.includes(p.id)&&!p.left&&!p.rankedForfeit);
 
 const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const validCode=code=>typeof code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(code);
@@ -38,6 +42,8 @@ function clockGuess(config){
 }
 function settingsFrom(input={},mode,players=[]){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid game settings.");
+  if(mode==="speed"&&input.ranked===true)
+    return {...settingsFrom({},mode),ranked:true};
   const settings={winCondition:input.winCondition??"rounds",targetScore:input.targetScore??10,
     rounds:input.rounds??10,duration:input.duration??90,
     survivalLives:input.survivalLives??3,survivalTime:input.survivalTime??15,memeRounds:input.memeRounds??3,
@@ -146,6 +152,7 @@ async function checkLobbyPassword(password, stored){
 async function listLobbies(db,at){
   await db.prepare(`CREATE INDEX IF NOT EXISTS cg_mp_rooms_public ON cg_mp_rooms(updated_at) WHERE ${publicWaiting}`).run();
   const {results}=await db.prepare(`SELECT code, json_extract(state,'$.mode') AS mode,
+      (json_extract(state,'$.mode')='speed' AND json_extract(state,'$.settings.ranked')=1) AS ranked,
       json_extract(state,'$.passwordHash.hash') IS NOT NULL AS locked,
       (SELECT count(*) FROM json_each(state,'$.players')
         WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?) AS players
@@ -154,7 +161,7 @@ async function listLobbies(db,at){
     AND EXISTS (SELECT 1 FROM json_each(state,'$.players')
       WHERE json_extract(value,'$.left')=0 AND json_extract(value,'$.lastSeen')>?)
     ORDER BY updated_at DESC LIMIT 30`).bind(at-120000,at-OFFLINE,at-OFFLINE).all();
-  return {rooms:results.map(room=>({...room,locked:!!room.locked})),serverTime:at};
+  return {rooms:results.map(({ranked,...room})=>({...room,locked:!!room.locked,...(ranked?{ranked:true}:{})})),serverTime:at};
 }
 
 export async function setupMultiplayer(db){
@@ -211,7 +218,7 @@ function finish(s,at){
     s.winners=survivors(s).map(p=>p.id);
     return;
   }
-  const players=s.players.filter(p=>!p.left);
+  const players=isRankedSpeed(s)?rankedActive(s):s.players.filter(p=>!p.left);
   const best=players.length?Math.max(...players.map(p=>p.score)):0;
   s.winners=s.mode==="copyFrame"||s.mode==="telephone"?[]:players.filter(p=>p.score===best).map(p=>p.id);
 }
@@ -252,6 +259,16 @@ function tick(s,at){
     if(next&&next.id!==s.host){s.host=next.id;changed=true;}
   }
   if(s.phase!=="playing")return changed;
+  if(isRankedSpeed(s)&&at>=s.startsAt){
+    for(const member of rankedActive(s)){
+      if(!online(member,at)){member.rankedForfeit=true;changed=true;}
+    }
+    const remaining=rankedActive(s).length;
+    if(remaining<=1){
+      s.rankedAborted=remaining===0;
+      finish(s,at);return true;
+    }
+  }
   if(isClock(s))return expireClock(s,at)||changed;
   if(isDrawing(s)){
     const active=s.drawing.ids.filter(id=>s.players.some(p=>p.id===id&&!p.left));
@@ -286,6 +303,10 @@ function start(s,at){
   const ready=s.players.filter(p=>online(p,at));
   requireThat(ready.length>=2,"At least two connected players are needed.");
   if(isClock(s))requireThat(ready.length===2,"On the Clock requires exactly two players.",409);
+  if(isRankedSpeed(s)){
+    requireThat(ready.every(p=>p.accountId),"All ranked players need a verified account.",409);
+    s.rankedPlayers=ready.map(p=>p.id);
+  }
   const settings=settingsFor(s);
   if(settings.handicap&&!handicapMatches(settings.handicap,ready))delete settings.handicap;
   for(const p of s.players){
@@ -317,6 +338,7 @@ function start(s,at){
 function current(s,p,at){
   if(s.mode==="memeBattle"||isDrawing(s))return null;
   if(s.phase!=="playing"||at<s.startsAt||(s.endsAt!==null&&at>=s.endsAt))return null;
+  if(isRankedSpeed(s)&&p.rankedForfeit)return null;
   if(sharedRound(s)&&at<s.nextAt)return null;
   if(isClock(s))return clockPlayer(s.clock)===p.id?roundAt(s,clockFrameIndex(s),p):null;
   const index=sharedRound(s)?s.index:p.index;
@@ -373,21 +395,24 @@ function snapshot(row,p,at,extra={}){
   const clockSpectator=clockTurn&&clockCanWatch(s)&&clock.startedAt!==null&&clockPlayer(clock)!==p.id;
   return {serverTime:at,version:row.version,room:{code:s.code,mode:s.mode,phase:s.phase,
     visibility:s.visibility??"private",locked:!!s.passwordHash,settings,
+    ...(s.challengeAccounts?{challenge:true}:{}),
     host:s.host,match:s.match,startsAt:s.startsAt||null,endsAt:s.endsAt||null,
     nextAt:s.nextAt||null,roundEndsAt:sharedRound(s)?s.roundEndsAt||null:null,
     players:s.players.map(p=>({id:p.id,name:p.name,score:p.score,left:p.left,
+      ...(isRankedSpeed(s)?{forfeited:!!p.rankedForfeit}:{}),
       online:online(p,at),...(s.mode==="survival"?{lives:s.phase==="waiting"?settings.survivalLives:p.lives}:{}),done:s.mode==="timeAttack"&&s.phase!=="waiting"&&p.index>=s.sequence.length})),
     winners:s.winners||[],last:sharedRound(s)?s.last||null:null,
     ...(isClock(s)?{clock}:{}),
     ...(s.mode==="speed"?{speedHistory:publicRoundHistory(s,s.speedHistory)}:{}),
+    ...(isRankedSpeed(s)&&s.phase==="finished"?{rankedResult:s.rankedResult??null,rankedAborted:!!s.rankedAborted}:{}),
     ...(s.mode==="survival"?{survivalHistory:publicRoundHistory(s,s.survivalHistory)}:{})},
     me:{id:p.id,...(p.accountId?{account:true}:{}),...(s.mode==="survival"?{submitted:p.survivalCorrect!==undefined,eliminated:s.phase!=="waiting"&&p.lives===0}:{}),cooldownUntil:p.cooldownUntil,done:s.mode==="timeAttack"&&p.index>=s.sequence.length&&s.phase==="playing",
       ...(preset?{numbersOnly:preset==="hard"}:{}),
       ...(settings.guess?.features.hideSolved?{solved:p.solved??[]}: {})},
     round,pendingRound:isClock(s)?(clockPending?roundAt(s,clockFrameIndex(s),p):null)
-      :running&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
+      :running&&!isRankedSpeed(s)&&s.mode!=="memeBattle"&&!isDrawing(s)&&!round?roundAt(s,index,p):null,
     ...(isClock(s)?{spectatorRound:clockSpectator?roundAt(s,clockFrameIndex(s)):null}:{}),
-    prefetch:running&&!isClock(s)&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
+    prefetch:running&&!isClock(s)&&!isRankedSpeed(s)&&guessModes.has(s.mode)?s.sequence.slice(index+1,index+1+PREFETCH_COUNT)
       .map((_,i)=>i===0?roundAt(s,index+1):roundImage(s,index+1+i)):[],
     ...(s.mode==="memeBattle"?{meme:p.left?null:publicMeme(s,p,token=>imageLink(s,token))}:{}),
     ...(isDrawing(s)&&s.drawing&&!p.left?{drawing:publicDrawing(s,p)}:{}),...extra};
@@ -395,15 +420,27 @@ function snapshot(row,p,at,extra={}){
 async function create(db,input,at,account){
   const name=account?.nickname??nickname(input.name);
   requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
-  const settings=settingsFrom(input.settings,input.mode);
-  const visibility=lobbyVisibility(input.visibility??"private");
+  const isChallenge=input.opponentProfileId!==undefined;
+  const settings=settingsFrom(isChallenge&&input.settings?.ranked===undefined?{ranked:true}:input.settings,input.mode);
+  requireThat(!settings.ranked||account,"Sign in with a verified account to create a ranked lobby.",403);
+  let opponentAccountId;
+  if(isChallenge){
+    requireThat(account,"Sign in with a verified account to challenge a player.",403);
+    requireThat(input.mode==="speed"&&isPublicProfileId(input.opponentProfileId),"Choose a player to challenge.");
+    const opponent=await db.prepare("SELECT account_id FROM cg_profiles WHERE public_id=?")
+      .bind(input.opponentProfileId).first();
+    requireThat(opponent&&opponent.account_id!==account.id,"Choose another player to challenge.",409);
+    opponentAccountId=opponent.account_id;
+  }
+  const visibility=opponentAccountId?"private":lobbyVisibility(input.visibility??"private");
   const passwordHash=await newLobbyPassword(input.password??"");
   if(DRAWING_MODES.includes(input.mode)){await setupDrawingStorage(db);await cleanupDrawings(db,at);}
   for(let attempt=0;attempt<8;attempt++){
     const code=Array.from({length:6},()=>alphabet[secureRandomInt(alphabet.length)]).join("");
     const owner=player(name,at);
     if(account)owner.accountId=account.id;
-    const state={code,mode:input.mode,settings,visibility,passwordHash,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[]};
+    const state={code,mode:input.mode,settings,visibility,passwordHash,host:owner.id,phase:"waiting",players:[owner],sequence:[],match:null,winners:[],
+      ...(opponentAccountId?{challengeAccounts:[account.id,opponentAccountId]}:{})};
     const result=await db.prepare("INSERT OR IGNORE INTO cg_mp_rooms (code,state,updated_at) VALUES (?,?,?)")
       .bind(code,JSON.stringify(state),at).run();
     if(result.meta?.changes!==1)continue;
@@ -449,10 +486,13 @@ async function perform(db,input,at,upload,account){
     requireThat(s.phase!=="closed","This lobby is closed.",410);
     let p=s.players.find(p=>!p.left&&validToken(input.token)&&p.token===input.token);
     if(input.action==="join"&&account&&p?.accountId!==account.id)p=undefined;
+    if(input.action==="join"&&isRankedSpeed(s))
+      requireThat(account||p?.accountId,"Sign in with a verified account to join this ranked lobby.",403);
     const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
     let changed=false,extra={},drawingWrite;
     if(input.action==="join"&&!p){
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
+      requireThat(!s.challengeAccounts||s.challengeAccounts.includes(account?.id),"This Speed challenge is for the invited account.",403);
       if(s.passwordHash && verifiedPassword!==s.passwordHash.hash){
         await checkLobbyPassword(input.password,s.passwordHash);
         verifiedPassword=s.passwordHash.hash;
@@ -460,7 +500,7 @@ async function perform(db,input,at,upload,account){
       // Long-disconnected seats do not permanently fill a waiting lobby.
       s.players=s.players.filter(p=>!p.left&&at-p.lastSeen<120000);
       if(isClock(s))s.players=s.players.filter(member=>online(member,at));
-      requireThat(s.players.length<(isClock(s)?2:8),"This lobby is full.",409);
+      requireThat(s.players.length<(isClock(s)||s.challengeAccounts?2:8),"This lobby is full.",409);
       requireThat(!account||!s.players.some(p=>p.accountId===account.id),"Your account is already in this lobby.",409);
       const name=account?.nickname??nickname(input.name,s.players.map(p=>p.name));
       requireThat(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),"That nickname is already in this lobby.",409);
@@ -470,25 +510,36 @@ async function perform(db,input,at,upload,account){
     }
     requireThat(p,"Your lobby session is unavailable. Join again.",403);
     if(input.action==="join")extra.credentials={token:p.token};
+    if(oldPhase==="playing"&&isRankedSpeed(s)&&at-p.lastSeen>=OFFLINE)
+      changed=tick(s,at)||changed;
     if(at-p.lastSeen>=HEARTBEAT){p.lastSeen=at;changed=true;}
     changed=tick(s,at)||changed;
     const hostOnly=()=>requireThat(s.host===p.id,"Only the host can do that.",403);
     const checkMode=()=>{
       requireThat(modes.has(input.mode),"Choose a multiplayer mode.");
+      requireThat(!s.challengeAccounts||input.mode==="speed","This challenge is for Speed.",409);
       if(input.mode==="onTheClock")requireThat(s.players.filter(member=>online(member,at)).length<=2,
         "On the Clock requires a two-player lobby.",409);
     };
-    switch(input.action){
+    const finishedWhilePolling=oldPhase==="playing"&&s.phase==="finished"&&isRankedSpeed(s);
+    switch(finishedWhilePolling?"state":input.action){
       case "mode":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         checkMode();
-        if(s.mode!==input.mode&&s.settings)delete s.settings.handicap;
+        if(s.mode!==input.mode&&s.settings){
+          if(isRankedSpeed(s))s.settings=settingsFrom({},input.mode);
+          else delete s.settings.handicap;
+        }
         s.mode=input.mode;changed=true;break;
       case "settings":
         hostOnly();requireThat(s.phase==="waiting","Wait until the game ends.",409);
         checkMode();
-        s.settings=settingsFrom(input.settings,input.mode,s.players.filter(member=>online(member,at)));s.mode=input.mode;
-        if(input.visibility!==undefined)s.visibility=lobbyVisibility(input.visibility);
+        {const connected=s.players.filter(member=>online(member,at));
+          const settings=settingsFrom(input.settings,input.mode,connected);
+          requireThat(!settings.ranked||connected.every(member=>member.accountId),
+            "All connected players need a verified account for Ranked Speed.",409);
+          s.settings=settings;s.mode=input.mode;}
+        if(input.visibility!==undefined&&!s.challengeAccounts)s.visibility=lobbyVisibility(input.visibility);
         if(input.password!==undefined){
           if(updatedPassword===undefined)updatedPassword=await newLobbyPassword(input.password);
           s.passwordHash=updatedPassword;
@@ -509,7 +560,8 @@ async function perform(db,input,at,upload,account){
         hostOnly();requireThat(s.phase==="finished","Finish the current game first.",409);
         s.players=s.players.filter(p=>!p.left);
         if(s.settings.handicap&&!handicapMatches(s.settings.handicap,s.players))delete s.settings.handicap;
-        for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;}
+        for(const member of s.players){member.score=0;member.index=0;member.cooldownUntil=0;delete member.rankedForfeit;}
+        delete s.rankedPlayers;delete s.rankedResult;delete s.rankedAborted;
         s.phase="waiting";s.sequence=[];s.speedHistory=[];s.survivalHistory=[];s.last=null;s.match=null;s.meme=null;s.memeResults=[];s.drawing=null;s.clock=null;
         s.startsAt=null;s.endsAt=null;s.nextAt=null;s.roundEndsAt=null;s.winners=[];changed=true;break;
       case "clock-ready":{
@@ -521,7 +573,7 @@ async function perform(db,input,at,upload,account){
       }
       case "guess":case "skip":case "reveal":{
         requireThat(s.mode!=="memeBattle"&&!isDrawing(s),"Use the editor in this mode.");
-        if(isClock(s)&&s.phase!=="playing")break;
+        if((isClock(s)||isRankedSpeed(s))&&s.phase!=="playing")break;
         requireThat(s.phase==="playing","The game is not running.",409);
         requireThat(at>=s.startsAt,"The countdown is still running.",409);
         const round=current(s,p,at);
@@ -593,7 +645,13 @@ async function perform(db,input,at,upload,account){
         p.left=true;changed=true;
         if(s.phase==="waiting")delete s.settings.handicap;
         const remaining=s.players.filter(p=>!p.left);
-        if(!remaining.length)s.phase="closed";
+        if(s.phase==="playing"&&isRankedSpeed(s)){
+          if(p.id===s.host&&remaining.length)s.host=(remaining.find(member=>online(member,at))||remaining[0]).id;
+          if(at<s.startsAt||rankedActive(s).length<=1){
+            s.rankedAborted=at<s.startsAt||rankedActive(s).length===0;
+            finish(s,at);
+          }
+        }else if(!remaining.length)s.phase="closed";
         else{
           if(p.id===s.host)s.host=(remaining.find(p=>online(p,at))||remaining[0]).id;
           if(s.phase==="playing"&&s.mode==="survival"&&survivors(s).length<=1)finish(s,at);
@@ -604,9 +662,16 @@ async function perform(db,input,at,upload,account){
       }
     }
     if(!changed)return snapshot(row,p,at,extra);
-    const update=db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=MAX(updated_at,?) WHERE code=? AND version=?")
-      .bind(JSON.stringify(s),at,code,row.version);
     const storage=[];
+    let rankedResult;
+    if(oldPhase==="playing"&&s.phase==="finished"&&isRankedSpeed(s)&&!s.rankedAborted){
+      rankedResult=await prepareSpeedResult(db,s);
+      s.rankedResult=rankedResult.entries;
+    }
+    // Both the lobby and the rating snapshot must still be current at commit time.
+    const update=db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=MAX(updated_at,?) WHERE code=? AND version=?"+
+      (rankedResult?" AND (SELECT COALESCE(MAX(sequence),0) FROM cg_speed_matches)=?":""))
+      .bind(JSON.stringify(s),at,code,row.version,...(rankedResult?[rankedResult.revision]:[]));
     const discard=isDrawing(s)&&oldMatch&&(s.phase==="waiting"||s.phase==="closed");
     const renew=isDrawing(s)&&oldPhase==="playing"&&s.drawing&&s.drawing.step!==oldStep;
     if(drawingWrite||discard||renew){
@@ -615,7 +680,8 @@ async function perform(db,input,at,upload,account){
       if(drawingWrite)storage.push(writeDrawing(db,code,s.match,row.version,drawingWrite,at));
       if(discard||renew)storage.push(drawingMatchStorage(db,code,oldMatch,row.version,discard?null:at+DRAWING_TTL));
     }
-    const saved=storage.length?(await db.batch([...storage,update])).at(-1):await update.run();
+    const saved=rankedResult?(await db.batch([update,...rankedResult.statements]))[0]
+      :storage.length?(await db.batch([...storage,update])).at(-1):await update.run();
     if(saved.meta?.changes!==1)continue;
     row.version++;
     return snapshot(row,p,at,extra);
@@ -656,6 +722,11 @@ export function allowedFrame(state,token,at=Date.now(),credential){
     const visible=p.id===clockPlayer(clock)||clockCanWatch(state)&&clock.startedAt!==null;
     const frame=state.sequence[clockFrameIndex(state)];
     return visible&&frame?.token===token?frame:null;
+  }
+  if(isRankedSpeed(state)){
+    const p=authenticatedPlayer(state,credential);
+    const frame=state.sequence[state.index];
+    return p&&!p.rankedForfeit&&state.phase==="playing"&&at>=state.nextAt&&at<state.roundEndsAt&&frame?.token===token?frame:null;
   }
   if(isDrawing(state)||state.mode==="memeBattle"){
     const p=authenticatedPlayer(state,credential);

@@ -3,7 +3,7 @@
   const $=id=>document.getElementById(id);
   const view=$("multiplayer-view");
   if(!view)return;
-  const imageCache=window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,token&&state?.room.mode==="onTheClock"
+  const imageCache=window.COMMUNITY_MP_PRELOAD((frame,options)=>fetch(frame.image,token&&(state?.room.mode==="onTheClock"||state?.room.settings.ranked)
     ?{...options,headers:{Authorization:"Bearer "+token}}:options));
   const episodes=window.COMMUNITY_EPISODES||[],byId=Object.fromEntries(episodes.map(ep=>[ep.id,ep]));
   const entrance=$("mp-entrance"),roomPanel=$("mp-room"),gamePanel=$("mp-game");
@@ -13,6 +13,7 @@
   const removePassword=$("mp-remove-password"),browse=$("mp-browse");
   const publicPanel=$("mp-public-lobbies"),publicStatus=$("mp-public-status"),publicList=$("mp-public-list");
   const winCondition=$("mp-win-condition"),goalLimit=$("mp-goal-limit"),duration=$("mp-duration");
+  const ranked=$("mp-ranked"),rankedRules=$("mp-ranked-rules"),ratingResult=$("mp-rating-result");
   const status=$("mp-status"),members=$("mp-players"),clock=$("mp-clock");
   const start=$("mp-start"),reset=$("mp-reset"),leave=$("mp-leave");
   const guessForm=$("mp-guess-form"),searchBox=$("mp-search");
@@ -42,6 +43,7 @@
   const previousFrame=$("mp-prev-frame"),nextFrame=$("mp-next-frame"),revealMore=$("mp-reveal-more");
   let active=false,code="",token="",state=null,offset=0,busy=false,pollBusy=false;
   let configuring=false, editing=false, historyMatch=null, historyCount=0;
+  let challengeOpponent=null;
   let handicapPlayers=[];
   let timer=null,clockTimer=null,version=0,selected=null,highlighted=-1,visible=[];
   let imageReady=false,imageFailed=false,lastRound="",lastReveal="",messageUntil=0,lastPoll=0,answerMessage="";
@@ -190,15 +192,15 @@
     if(!s){gamePanel.hidden=true;window.COMMUNITY_SELECTS?.close(mode);memeUI.clear();drawingUI.clear();return;}
     const host=s.host===state.me.id,waiting=s.phase==="waiting",finished=s.phase==="finished";
     $("mp-code").textContent=s.code;
-    $("mp-room-title").textContent=title(s.mode);
+    $("mp-room-title").textContent=s.settings.ranked?"Ranked Speed":title(s.mode);
     const showLobbyControls=canEditLobby()&&!editing;
     $("mp-edit-settings").hidden=!showLobbyControls;
     $("mp-edit-settings").disabled=busy;
     $("mp-confirm-create").textContent=editing?"Save settings":"Enter lobby";
     start.hidden=editing;
-    mode.value=s.mode;mode.disabled=!showLobbyControls||busy;
+    mode.value=s.mode;mode.disabled=!showLobbyControls||busy||!!s.challenge;
     window.COMMUNITY_SELECTS?.sync(mode);
-    $("mp-mode-setting").hidden=!showLobbyControls;
+    $("mp-mode-setting").hidden=!showLobbyControls||!!s.challenge;
     const settings=s.settings||{winCondition:"rounds",targetScore:10,rounds:10,duration:90};
     const duel=s.mode==="onTheClock",wrongLock=settings.wrongGuessLock??3;
     const goal=settings.winCondition==="rounds"?settings.rounds+" round"+(settings.rounds===1?"":"s")+" · most points wins":"First to "+settings.targetScore+" point"+(settings.targetScore===1?"":"s");
@@ -263,7 +265,7 @@
       const identity=document.createElement("span");identity.className="mp-player-name";
       identity.textContent=p.name+(p.id===state.me.id?" (you)":"");
       const detail=document.createElement("small");
-      detail.textContent=p.left?"Left":!p.online?"Disconnected":s.mode==="survival"&&p.lives===0?"Eliminated":p.id===s.host?"Host":p.done?"Finished":"";
+      detail.textContent=p.forfeited?"Forfeited":p.left?"Left":!p.online?"Disconnected":s.mode==="survival"&&p.lives===0?"Eliminated":p.id===s.host?"Host":p.done?"Finished":"";
       const score=document.createElement("strong");score.textContent=s.mode==="survival"?p.lives+(p.lives===1?" life":" lives"):String(p.score);
       row.append(identity,detail);if(!drawWithoutScore(s.mode))row.appendChild(score);members.appendChild(row);
     });
@@ -277,9 +279,17 @@
     memeUI.render(activeGame,busy);
     drawingUI.render(activeGame,busy);
     result.hidden=!finished||drawWithoutScore(s.mode);
+    ratingResult.hidden=true;
     if(finished){
       const winners=s.winners.map(id=>s.players.find(p=>p.id===id)?.name).filter(Boolean);
       result.textContent=winners.length===1?winners[0]+" wins!":"Draw"+(winners.length?": "+winners.join(", "):"");
+      if(s.rankedAborted)result.textContent="Ranked match cancelled. No ratings changed.";
+      const rating=s.rankedResult?.find(entry=>entry.id===state.me.id);
+      if(rating){
+        const current=Math.round(rating.rating), change=current-Math.round(rating.before);
+        ratingResult.textContent="Place "+rating.place+" of "+s.rankedResult.length+" · "+current+" Elo ("+(change>0?"+":"")+change+")";
+        ratingResult.hidden=false;
+      }
       if(duel&&s.clock?.reason==="loading")result.textContent+=" The other player's screenshot did not load in time.";
       report(host?"Play again from the lobby.":"Waiting for the host to return to the lobby.");
     }else if(waiting)report(host?(start.disabled?"Waiting for another player…":"Ready when you are."):"Waiting for the host to start…");
@@ -525,7 +535,9 @@
       const deadline=s.mode==="timeAttack"?s.endsAt:state.round?s.roundEndsAt:s.nextAt;
       clock.textContent=s.mode==="timeAttack"?Math.max(0,Math.ceil((deadline-t)/1000))+"s"
         :state.round?"Round "+state.round.number+(s.mode==="speed"&&s.settings?.winCondition==="rounds"?" / "+s.settings.rounds:"")+" · "+Math.max(0,Math.ceil((deadline-t)/1000))+"s":"Next round…";
-      if(!state.round)imageStatus.textContent=state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
+      if(!state.round)imageStatus.textContent=s.players.find(player=>player.id===state.me.id)?.forfeited
+        ?"You forfeited. Waiting for the match result…"
+        :state.me.done?"All screenshots completed. Waiting for the others…":"Next round…";
       else if(lock)answerStatus.textContent=(answerMessage?answerMessage+" · ":"")+Math.ceil((state.me.cooldownUntil-t)/1000)+"s lock";
       else if(imageFailed)imageStatus.textContent="Screenshot failed to load. Click to retry.";
       if(survival){
@@ -616,7 +628,7 @@
         select.value=saved?.find(entry=>entry.playerId===player?.id)?.preset??"normal";
       });
     }
-    const episodeGuessing=isGuessGame(createMode.value)&&(createMode.value==="onTheClock"||!gameType.value);
+    const episodeGuessing=isGuessGame(createMode.value)&&!advanced.hidden&&(createMode.value==="onTheClock"||!gameType.value);
     handicapSetting.hidden=!(editing&&episodeGuessing&&players.length===2);
     handicapEnabled.disabled=handicapSetting.hidden;
     const enabled=!handicapEnabled.disabled&&handicapEnabled.checked;
@@ -630,14 +642,22 @@
     const speed=selectedMode==="speed",timed=selectedMode==="timeAttack",meme=selectedMode==="memeBattle";
     const drawing=isDrawing(selectedMode),copy=selectedMode==="copyFrame",telephone=selectedMode==="telephone";
     const survival=selectedMode==="survival",duel=selectedMode==="onTheClock";
+    const isChallenge=!!challengeOpponent||editing&&!!state?.room.challenge;
+    createMode.disabled=visibility.disabled=isChallenge;
+    $("mp-challenge-signin").hidden=!challengeOpponent||!!name.readOnly;
+    $("mp-ranked-setting").hidden=!speed;
+    ranked.disabled=!speed||!(editing?state?.me.account:name.readOnly);
+    const rated=!ranked.disabled&&ranked.checked;
+    rankedRules.textContent=ranked.disabled?"A verified account is required for Ranked Speed."
+      :rated?"10 rounds · 25 seconds each · 3-second wrong guess lock · public results":"Play with custom rules and guests.";
     $("mp-clock-settings").hidden=!duel;
     for(const [id] of Object.values(clockSettings))$(id).disabled=!duel;
     $("mp-clock-watch").disabled||=$("mp-clock-same-frame").checked;
-    $("mp-lock-setting").hidden=$("mp-wrong-guess-lock").disabled=!(speed||duel);
+    $("mp-lock-setting").hidden=$("mp-wrong-guess-lock").disabled=!(speed&&!rated||duel);
     $("mp-survival-settings").hidden=!survival;
     $("mp-survival-lives").disabled=$("mp-survival-time").disabled=!survival;
-    $("mp-speed-settings").hidden=!speed;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
-    winCondition.disabled=!speed;goalLimit.disabled=!speed;duration.disabled=!timed;
+    $("mp-speed-settings").hidden=!speed||rated;$("mp-time-settings").hidden=!timed;$("mp-meme-settings").hidden=!meme;
+    winCondition.disabled=goalLimit.disabled=!speed||rated;duration.disabled=!timed;
     for(const id of ["mp-meme-rounds","mp-caption-time","mp-meme-frames","mp-meme-shared","mp-meme-reroll-enabled"])$(id).disabled=!meme;
     const reroll=meme&&$("mp-meme-reroll-enabled").checked;
     $("mp-meme-reroll-setting").hidden=$("mp-meme-reroll-limit").disabled=!reroll;
@@ -647,7 +667,7 @@
     $("mp-drawing-rounds-label").textContent=telephone?"Number of turns":"Drawing rounds";
     $("mp-drawing-time-label").textContent=telephone?"Time per turn (seconds)":"Drawing time (seconds)";
     $("mp-goal-title").textContent=winCondition.value==="rounds"?"Number of rounds":"Points to win";
-    advanced.hidden=!isGuessGame(selectedMode);
+    advanced.hidden=!isGuessGame(selectedMode)||rated;
     const format=duel?"":gameType.value,enabled=!advanced.hidden;
     gameType.disabled=!enabled||duel;
     $("mp-game-type").parentElement?.toggleAttribute("hidden",duel);
@@ -685,11 +705,14 @@
     }catch(_){}
     return null;
   }
-  function beginCreate(preferredMode,layout){
+  function beginCreate(preferredMode,layout,opponent=null){
     if(busy)return;configuring=true;editing=false;visibility.value="private";lobbyPassword.value="";
+    challengeOpponent=opponent;
+    $("mp-setup-title").textContent=opponent?"Challenge "+opponent.nickname+" to Speed":"Lobby settings";
     if(preferredMode)createMode.value=preferredMode;
     if(layout)$("mp-meme-frames").value=String(layout);
     loadGuessSettings();loadClockSettings();
+    ranked.checked=true;
     useCustom.hidden=!savedCustomGame();
     removePassword.checked=false;$("mp-password-label").textContent="Lobby password (optional)";
     winCondition.value="rounds";goalLimit.value="10";
@@ -698,9 +721,13 @@
   }
   $("mp-create").addEventListener("click",()=>beginCreate());
   document.addEventListener("community:create-meme-lobby",event=>beginCreate("memeBattle",event.detail.layout));
+  document.addEventListener("community:create-speed-challenge",event=>beginCreate("speed",null,event.detail));
   $("mp-edit-settings").addEventListener("click",()=>{
     if(busy||!canEditLobby())return;
     const s=state.room.settings; editing=configuring=true;createMode.value=state.room.mode;
+    challengeOpponent=null;
+    $("mp-setup-title").textContent="Lobby settings";
+    ranked.checked=s.ranked===true;
     visibility.value=state.room.visibility;
     lobbyPassword.value="";removePassword.checked=false;
     $("mp-password-label").textContent=state.room.locked?"New lobby password (blank keeps current)":"Lobby password (optional)";
@@ -714,8 +741,9 @@
     updateDraftSettings();render();
   });
   $("mp-setup-back").addEventListener("click",()=>{
-    configuring=false;editing=false;report("");render();
+    configuring=false;editing=false;challengeOpponent=null;report("");render();
   });
+  ranked.addEventListener("change",updateDraftSettings);
   handicapEnabled.addEventListener("change",updateDraftSettings);
   $("mp-clock-same-frame").addEventListener("change",updateDraftSettings);
   createMode.addEventListener("change",updateDraftSettings);
@@ -733,17 +761,21 @@
     if(editing&&!canEditLobby())return;
     const limit=Number(goalLimit.value);
     const speed=createMode.value==="speed",duel=createMode.value==="onTheClock";
+    const rated=speed&&!ranked.disabled&&ranked.checked;
+    if(challengeOpponent&&!name.readOnly){report("Sign in with a verified account to challenge this player.",true);return;}
     const action=editing?"settings":"create";
     const password=removePassword.checked?"":lobbyPassword.value||undefined;
     const handicap=handicapEnabled.checked&&!handicapEnabled.disabled?handicapPlayers.map((player,i)=>({
       playerId:player.id,preset:handicapInputs[i].value
     })):null;
-    const guess=isGuessGame(createMode.value)?{
+    const guess=isGuessGame(createMode.value)&&!rated?{
       seasons:seasons.filter(season=>$("mp-season-"+season).checked),format:duel?"":gameType.value,
       features:Object.fromEntries(features.map(key=>[key,(!featureInput(key).disabled||handicap&&["four","numbers"].includes(key))&&featureInput(key).checked]))
     }:null;
     if(guess&&!guess.seasons.length){advanced.open=true;report("Choose at least one season.",true);$("mp-season-1").focus();return;}
-    mutate(action,{name:name.value,mode:createMode.value,visibility:visibility.value||"private",password,settings:{winCondition:speed?winCondition.value:"rounds",
+    mutate(action,{name:name.value,mode:createMode.value,visibility:visibility.value||"private",password,
+      ...(challengeOpponent?{opponentProfileId:challengeOpponent.profileId}:{}),
+      settings:{...(speed?{ranked:rated}:{}),winCondition:speed?winCondition.value:"rounds",
       targetScore:speed&&winCondition.value==="points"?limit:10,rounds:speed&&winCondition.value==="rounds"?limit:10,
       duration:createMode.value==="timeAttack"?Number(duration.value):90,
       ...(speed||duel?{wrongGuessLock:Number($("mp-wrong-guess-lock").value)}:{}),
@@ -771,7 +803,7 @@
       for(const room of data.rooms){
         const row=document.createElement("li"),button=document.createElement("button");
         button.type="button";button.className="mp-button secondary";
-        button.textContent=title(room.mode)+" · "+room.players+"/"+(room.mode==="onTheClock"?2:8)+" · "+room.code+(room.locked?" · 🔒 Password required":"");
+        button.textContent=(room.ranked?"Ranked Speed":title(room.mode))+" · "+room.players+"/"+(room.mode==="onTheClock"?2:8)+" · "+room.code+(room.locked?" · 🔒 Password required":"");
         button.addEventListener("click",()=>{
           if(joinCode.value!==room.code)joinPassword.value="";
           joinCode.value=room.code;
@@ -849,6 +881,7 @@
     let guestName="";
     try{guestName=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
     name.value=joinName.value=nickname||guestName;
+    updateDraftSettings();
   });
   try{name.value=joinName.value=localStorage.getItem("community-guesser-mp-name")||"";}catch(_){}
   loadGuessSettings();

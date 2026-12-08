@@ -1335,6 +1335,31 @@
     }
   }
   const isCurrentHighscoresRequest=version=>version===highscoresFetchVersion&&highscoresOpenState;
+  const speedRatingLabel=(rating,provisional=false)=>Math.round(rating).toLocaleString()+(provisional?"?":"");
+  function profileName(player){
+    return rankingName({name:player.nickname,profileId:player.profileId});
+  }
+  async function loadSpeedRankings(requestVersion){
+    const status=$("speed-rankings-status"), list=$("speed-rankings-list");
+    status.textContent="Loading Speed rankings…";
+    list.replaceChildren();
+    try{
+      const response=await fetch("/api/speed-rankings",{cache:"no-store"});
+      if(!response.ok)throw new Error("Unavailable");
+      const {players}=await response.json();
+      if(!isCurrentHighscoresRequest(requestVersion))return;
+      players.forEach((player,index)=>{
+        const row=document.createElement("li"),name=document.createElement("span"),rating=document.createElement("strong");
+        name.append((index+1)+". ",profileName(player));
+        rating.textContent=speedRatingLabel(player.rating,player.provisional)+" Elo";
+        if(player.provisional)rating.title="Provisional until 10 ranked matches";
+        row.append(name,rating);list.appendChild(row);
+      });
+      status.textContent=players.length?"":"No ranked Speed matches yet.";
+    }catch(_){
+      if(isCurrentHighscoresRequest(requestVersion))status.textContent="Speed rankings are temporarily unavailable.";
+    }
+  }
   async function loadFeaturedOne110(requestVersion){
     featuredOne110Status.textContent="Loading the 110 Club…";
     featuredOne110Finishers.hidden=true;
@@ -1358,6 +1383,7 @@
   async function loadAllHighscores() {
     const requestVersion=++highscoresFetchVersion;
     loadFeaturedOne110(requestVersion);
+    loadSpeedRankings(requestVersion);
     highscoresStatus.textContent="Loading website rankings…";
     highscoresGroups.replaceChildren();
     try{
@@ -1387,10 +1413,84 @@
     return nickname.trim().split(/\s+/).slice(0,2)
       .map(word=>Array.from(word)[0]).join("").toLocaleUpperCase();
   }
+  function drawSpeedHistory(history,games){
+    const canvas=$("profile-speed-chart"),context=canvas.getContext("2d");
+    if(!context||!history.length)return;
+    if(canvas.clientWidth)canvas.width=canvas.clientWidth;
+    const ratings=[history[0].before,...history.map(entry=>entry.rating)];
+    const lower=Math.floor((Math.min(...ratings)-10)/25)*25;
+    const upper=Math.ceil((Math.max(...ratings)+10)/25)*25;
+    const left=64,right=canvas.width-16,top=16,bottom=canvas.height-25;
+    const x=index=>left+(right-left)*index/(ratings.length-1);
+    const y=rating=>bottom-(bottom-top)*(rating-lower)/(upper-lower);
+    context.clearRect(0,0,canvas.width,canvas.height);
+    context.font="15px system-ui";
+    context.fillStyle="#c8d3e4";
+    context.strokeStyle="#45566b";
+    for(const level of [upper,(upper+lower)/2,lower]){
+      context.beginPath();context.moveTo(left,y(level));context.lineTo(right,y(level));context.stroke();
+      context.fillText(Math.round(level).toLocaleString(),9,y(level)+5);
+    }
+    context.fillText(games>history.length?"Last "+history.length+" matches":"First match",left,canvas.height-5);
+    context.textAlign="right";
+    context.fillText("Latest",right,canvas.height-5);
+    context.textAlign="left";
+    context.beginPath();
+    context.strokeStyle="#afdccb";
+    context.lineWidth=3;
+    context.moveTo(x(0),y(ratings[0]));
+    ratings.slice(1).forEach((rating,index)=>context.lineTo(x(index+1),y(rating)));
+    context.stroke();context.lineWidth=1;
+    context.beginPath();context.arc(right,y(ratings.at(-1)),4,0,2*Math.PI);
+    context.fillStyle="#afdccb";context.fill();
+    canvas.setAttribute("aria-label","Speed rating over "+history.length+" matches, from "+
+      speedRatingLabel(ratings[0])+" to "+speedRatingLabel(ratings.at(-1)));
+  }
+  function showSpeedProfile(speed,owner){
+    const section=$("public-profile-speed"),note=$("public-profile-speed-note");
+    section.hidden=!speed&&!owner;
+    if(section.hidden)return;
+    section.querySelector(".profile-speed-stats").hidden=!speed;
+    section.querySelector(".profile-speed-history").hidden=!speed;
+    section.querySelector("h4").hidden=!speed;
+    const list=$("profile-speed-matches");
+    list.replaceChildren();
+    note.textContent=speed?(speed.provisional?"Provisional for the first 10 ranked matches.":"")
+      :"Complete a Ranked Speed match to get your first rating.";
+    note.hidden=!note.textContent;
+    if(!speed)return;
+    for(const key of ["peak","games","wins","draws","losses"])
+      $("profile-speed-"+key).textContent=Math.round(speed[key]).toLocaleString();
+    $("profile-speed-rating").textContent=speedRatingLabel(speed.rating,speed.provisional);
+    $("profile-speed-win-rate").textContent=Math.round(100*speed.wins/speed.games)+"%";
+    drawSpeedHistory(speed.history,speed.games);
+    for(const match of speed.matches){
+      const row=document.createElement("li"),details=document.createElement("div"),opponents=document.createElement("div");
+      const placement=document.createElement("strong"),change=document.createElement("strong"),date=document.createElement("time");
+      const tied=match.opponents.some(opponent=>opponent.place===match.place);
+      const delta=Math.round(match.rating)-Math.round(match.before);
+      const duel=match.players===2;
+      const outcome=duel?(tied?"Draw":match.place===1?"Win":"Loss"):(tied?"Tied ":"")+match.place+" of "+match.players;
+      placement.textContent=outcome+(duel?" · "+match.score+"–"+match.opponents[0].score:" · "+match.score+" pts")+
+        (match.forfeited?" · Forfeit":"");
+      change.textContent=(delta>0?"+":"")+delta+" Elo";
+      change.className=delta>0?"speed-rating-gain":delta<0?"speed-rating-loss":"";
+      const at=new Date(match.at);
+      date.dateTime=at.toISOString();date.textContent=at.toLocaleDateString(undefined,{dateStyle:"medium"});
+      opponents.append(duel?"vs. ":"With ");
+      match.opponents.forEach((opponent,index)=>{
+        if(index)opponents.append(", ");
+        opponents.append(profileName(opponent));
+      });
+      details.append(placement,opponents,date);
+      row.append(details,change);list.appendChild(row);
+    }
+  }
   function showPublicProfile(data){
     profileTitle.textContent=data.nickname;
     $("public-profile-avatar").textContent=profileInitials(data.nickname);
     profileOne110.hidden=!data.one110;
+    $("profile-speed-challenge").hidden=data.owner;
 
     const {stats}=data;
     const hasFavorite=showProfileEpisode("favorite",data.favoriteEpisode);
@@ -1417,6 +1517,7 @@
     showProfileScores(personalScores,data.claimedScores||[]);
     $("public-profile-personal").hidden=!personalScores.children.length;
     $("public-profile-content").hidden=false;
+    showSpeedProfile(data.speed,data.owner);
   }
   function showProfileScores(list,rows){
     list.replaceChildren();
@@ -1501,10 +1602,14 @@
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
     const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
-      :view==="profile"?"/profile/"+detail:view==="players"&&detail==="all"?"/players/all":"/"+view;
+      :view==="profile"?"/profile/"+detail:view==="players"&&detail==="all"?"/players/all"
+      :view==="highscores"&&detail==="speed"?"/highscores/speed":"/"+view;
     setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
-    if(view==="highscores")loadAllHighscores();
+    if(view==="highscores"){
+      loadAllHighscores();
+      if(detail==="speed")$("speed-rankings").scrollIntoView?.({block:"start"});
+    }
     if(view==="profile")loadPublicProfile(detail);
     if(view==="players"){
       if(detail==="all")playersInput.value="";
@@ -1634,6 +1739,16 @@
   $("profile-find-players")?.addEventListener("click",event=>{
     if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     event.preventDefault();navigateTo("players");
+  });
+  $("profile-speed-rankings")?.addEventListener("click",event=>{
+    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();navigateTo("highscores","speed");
+  });
+  $("profile-speed-challenge")?.addEventListener("click",()=>{
+    const profileId=window.location.hash.slice("#/profile/".length);
+    const nickname=profileTitle.textContent;
+    navigateTo("multiplayer");
+    document.dispatchEvent(new CustomEvent("community:create-speed-challenge",{detail:{profileId,nickname}}));
   });
   function toggleHighscores(open) { navigateTo(open?"highscores":"game"); }
   highscoresOpen.addEventListener("click",()=>toggleHighscores(true));

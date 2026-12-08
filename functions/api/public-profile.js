@@ -4,6 +4,7 @@ import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
 import {readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
+import {readSpeedProfile} from "../../src/server/speed-ratings.js";
 
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
@@ -29,8 +30,9 @@ export async function onRequest({request, env}) {
     const shareStats = profile.share_stats === "1";
     const stats = owner || shareStats ? await readProfileStats(env.DB, profile.account_id) : null;
     const claimedScores = await readClaimedScores(env.DB, id);
+    const speed = await readSpeedProfile(env.DB, profile.account_id);
     return json({nickname: profile.nickname, scores: records.results, claimedScores, one110: Boolean(finisher),
-      favoriteEpisode: profile.favorite_episode, stats, owner, shareStats});
+      favoriteEpisode: profile.favorite_episode, stats, owner, shareStats, ...(speed?{speed}:{})});
   } catch (error) {
     console.error("Public profile API failed", error);
     return json({error: "Profiles are temporarily unavailable."}, 503);

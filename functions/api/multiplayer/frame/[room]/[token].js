@@ -14,7 +14,7 @@ export async function onRequestGet({params,env,request}){
     const image=row&&allowedFrame(row.state,params.token,at,credential);
     if(!image)return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}});
     const response=await deliverFrame(env,image.episode,image.frame);
-    if(row.state.mode==="speed"||row.state.mode==="timeAttack")return response;
+    if((row.state.mode==="speed"&&!row.state.settings?.ranked)||row.state.mode==="timeAttack")return response;
     const headers=new Headers(response.headers);
     headers.set("Cache-Control","private, no-store");
     return new Response(response.body,{status:response.status,headers});

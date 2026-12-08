@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {database} from "./helpers/d1-sqlite.js";
 import {multiplayerAction,loadRoom} from "../src/server/multiplayer.js";
 import {timelineSolution} from "../src/server/engine.js";
+import {saveProfile} from "../src/server/accounts.js";
 
 const source=readFileSync(new URL("../js/multiplayer.js",import.meta.url),"utf8");
 const preloadSource=readFileSync(new URL("../js/multiplayer-preload.js",import.meta.url),"utf8");
@@ -14,7 +15,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
 // Execute the production client in independent page contexts against the real
 // multiplayer server and SQLite. DOM nodes model interactions, not layout.
-function client(db,clock,{code="",storage=new Map()}={}){
+function client(db,clock,{code="",storage=new Map(),account=null}={}){
   const elements=new Map(),listeners=new Map(),timers=new Map();let timerId=0,copied="";
   const imageRequests=new Map(),blobUrls=new Set(),apiRequests=[];let blockPoll=false;
   const location=new URL("https://example.test/#/multiplayer"+(code?"/"+code:""));
@@ -54,13 +55,14 @@ function client(db,clock,{code="",storage=new Map()}={}){
     setInterval(fn,ms){const id=++timerId;timers.set(id,{fn,ms});return id;},clearInterval:id=>timers.delete(id),
     localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
     navigator:{clipboard:{async writeText(value){copied=value;}}},
-    window:{location,history:{replaceState(_,__,url){location.href=new URL(url,location).href;}},COMMUNITY_SOUNDS:{answer(){}}},
+    window:{location,history:{replaceState(_,__,url){location.href=new URL(url,location).href;}},COMMUNITY_SOUNDS:{answer(){}},
+      COMMUNITY_ACCOUNT:{async lobbyToken(){return account?"test-account-token":null;}}},
     fetch:async(url,options={})=>{
       if(url==="/api/multiplayer"){
         const payload=JSON.parse(options.body);
         apiRequests.push(payload);
         if(blockPoll&&payload.action==="state")return new Response(JSON.stringify({error:"Test network interruption"}),{status:503});
-        return multiplayerAction(db,payload,clock.at);
+        return multiplayerAction(db,payload,clock.at,null,options.headers.Authorization?account:null);
       }
       imageRequests.set(url,(imageRequests.get(url)||0)+1);
       return new Response("image:"+url,{headers:{"content-type":"image/webp"}});
@@ -72,12 +74,14 @@ function client(db,clock,{code="",storage=new Map()}={}){
     vm.runInContext(readFileSync(new URL("../js/"+file,import.meta.url),"utf8"),context);
   }
   vm.runInContext(source,context);
+  if(account)listeners.get("community:account-profile")({detail:{nickname:account.nickname}});
   return {elements,storage,location,timers,document,imageRequests,blobUrls,apiRequests,copied:()=>copied,
     blockPoll(value){blockPoll=value;},
     frame:()=>elements.get("mp-image").getAttribute("data-round"),
     node:id=>elements.get(id),
     async event(id,type){elements.get(id).events.get(type)?.({preventDefault(){},key:""});await settle();},
     async openMemeLobby(layout){listeners.get("community:create-meme-lobby")({detail:{layout}});await settle();},
+    async openSpeedChallenge(detail){listeners.get("community:create-speed-challenge")({detail});await settle();},
     async setHidden(hidden){document.hidden=hidden;listeners.get("visibilitychange")();await settle();},
     async pulse(ms=1000){for(const timer of [...timers.values()])if(timer.ms===ms)timer.fn();await settle();},
     async answer(value){elements.get("mp-guess").value=value;elements.get("mp-guess").events.get("input")?.();await this.event("mp-guess-form","submit");},
@@ -540,6 +544,36 @@ test("A two-player lobby shows the host's Hard Mode and the guest's Four Choices
   }
   await h.host.answer("red");
   assert.equal(h.host.apiRequests.some(request=>request.action==="guess"),false);
+});
+
+test("A signed-in Speed challenge defaults to Ranked and can be created as Casual",async()=>{
+  const db=database(),clock={at:Date.now()};
+  const account={id:"challenger",nickname:"Challenger"};
+  const opponent=await saveProfile(db,"opponent","Opponent");
+  for(const rated of [true,false]){
+    const host=client(db,clock,{account});
+    await host.openSpeedChallenge({profileId:opponent.profileId,nickname:opponent.nickname});
+    assert.equal(host.node("mp-create-mode").value,"speed");
+    assert.equal(host.node("mp-create-mode").disabled,true);
+    assert.equal(host.node("mp-ranked").checked,true);
+    assert.equal(host.node("mp-ranked").disabled,false);
+    assert.equal(host.node("mp-speed-settings").hidden,true);
+    if(!rated){
+      host.node("mp-ranked").checked=false;
+      await host.event("mp-ranked","change");
+      assert.equal(host.node("mp-speed-settings").hidden,false);
+      host.node("mp-goal-limit").value="7";
+    }
+    await host.event("mp-create-form","submit");
+    const request=host.apiRequests.find(item=>item.action==="create");
+    assert.equal(request.settings.ranked,rated);
+    assert.equal(request.opponentProfileId,opponent.profileId);
+    assert.equal(host.node("mp-room-title").textContent,rated?"Ranked Speed":"Speed");
+    assert.equal(host.node("mp-room").hidden,false);
+    const {state}=await loadRoom(db,host.node("mp-code").textContent,clock.at);
+    assert.equal(state.settings.rounds,rated?10:7);
+    assert.equal(state.visibility,"private");
+  }
 });
 
 test("On the Clock preloads a private turn, shows both clocks and keeps the waiting player blind",async()=>{
