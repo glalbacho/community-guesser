@@ -527,11 +527,6 @@
           <ul id="highscores-one110-finishers" class="one110-hall-list" aria-label="Latest finishers" hidden></ul>
         </div>
       </section>
-      <section id="speed-rankings" class="highscores-group speed-rankings" aria-labelledby="speed-rankings-title">
-        <h3 id="speed-rankings-title">Speed rankings</h3>
-        <p id="speed-rankings-status" class="highscores-status" role="status"></p>
-        <ol id="speed-rankings-list" class="public-profile-scores"></ol>
-      </section>
       <p id="highscores-status" class="highscores-status" role="status" aria-live="polite"></p>
       <div id="highscores-groups" class="highscores-groups"></div>
       <button type="button" id="highscores-refresh" class="highscores-refresh">Refresh rankings</button>
@@ -575,7 +570,9 @@
         <div class="public-profile-content" id="public-profile-content" hidden>
           <ul class="public-profile-badges" aria-label="Profile badges">
             <li class="public-profile-badge"><span aria-hidden="true">✦</span> Human Being</li>
-            <li class="public-profile-badge public-profile-one110" id="public-profile-one110" hidden><span aria-hidden="true">🏆</span> 110 Club</li>
+            <li class="public-profile-badge public-profile-one110" id="public-profile-one110" title="Complete One Life, 110" hidden><span aria-hidden="true">🏆</span> 110 Club</li>
+            <li class="public-profile-badge public-profile-halfway" id="public-profile-halfway" title="Reach 55 correct guesses in One Life, 110" hidden><span aria-hidden="true">◐</span> Halfway Through</li>
+            <li class="public-profile-badge public-profile-streets-ahead" id="public-profile-streets-ahead" title="Get 50 correct rounds in a row in a solo game" hidden><span aria-hidden="true">↗</span> Streets Ahead</li>
           </ul>
           <div class="public-profile-episodes" id="public-profile-episodes" hidden>
             <section class="public-profile-episode" id="public-profile-favorite" aria-labelledby="public-profile-favorite-label" hidden>
@@ -598,10 +595,7 @@
             </dl>
           </section>
           <section id="public-profile-speed" class="public-profile-section" aria-labelledby="public-profile-speed-title" hidden>
-            <div class="profile-speed-heading">
-              <h3 id="public-profile-speed-title">Ranked Speed</h3>
-              <a class="ranking-profile-link" href="#/highscores/speed" id="profile-speed-rankings">Speed rankings</a>
-            </div>
+            <h3 id="public-profile-speed-title">Ranked Speed</h3>
             <p id="public-profile-speed-note" class="public-profile-note" hidden></p>
             <dl class="public-profile-stats profile-speed-stats">
               <div><dt>Rating</dt><dd id="profile-speed-rating"></dd></div>
@@ -710,7 +704,7 @@
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, solo episode guess totals and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records and ranked Speed results are public. Other players can see your solo guess stats when you turn on sharing.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, solo episode guess totals, badges and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records, badges and ranked Speed results are public. Other players can see your solo guess stats when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

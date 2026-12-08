@@ -5,6 +5,7 @@ import {setupFinishers} from "../../src/server/rankings-db.js";
 import {readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 import {readSpeedProfile} from "../../src/server/speed-ratings.js";
+import {readProfileBadges} from "../../src/server/profile-badges.js";
 
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
@@ -31,7 +32,9 @@ export async function onRequest({request, env}) {
     const stats = owner || shareStats ? await readProfileStats(env.DB, profile.account_id) : null;
     const claimedScores = await readClaimedScores(env.DB, id);
     const speed = await readSpeedProfile(env.DB, profile.account_id);
-    return json({nickname: profile.nickname, scores: records.results, claimedScores, one110: Boolean(finisher),
+    const one110 = Boolean(finisher);
+    const badges = await readProfileBadges(env.DB,profile.account_id,{scores:[...records.results,...claimedScores],one110});
+    return json({nickname: profile.nickname, scores: records.results, claimedScores, one110, badges,
       favoriteEpisode: profile.favorite_episode, stats, owner, shareStats, ...(speed?{speed}:{})});
   } catch (error) {
     console.error("Public profile API failed", error);

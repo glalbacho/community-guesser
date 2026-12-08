@@ -35,6 +35,9 @@
 .public-profile-badges,.public-profile-scores{list-style:none;padding:0;margin:0}
 .public-profile-badges{display:flex;flex-wrap:wrap;gap:8px}
 .public-profile-badge{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;border:1px solid #638979;background:#2c403c;color:#ccf0de;font-size:13px;font-weight:700}
+.public-profile-one110{border-color:#b99142;background:#473b24;color:#ffdf88}
+.public-profile-halfway{border-color:#8795a7;background:#353f4d;color:#e3edf8}
+.public-profile-streets-ahead{border-color:#568f99;background:#25434a;color:#c3edf2}
 .public-profile-one110{border-color:#9a8151;background:#3d3428;color:#ffe1a0}
 .public-profile-episodes,.public-profile-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
 .public-profile-episodes,.public-profile-section{margin-top:22px}
@@ -52,15 +55,13 @@
 .public-profile-scores li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px}
 .public-profile-scores strong{color:#fae3b2;white-space:nowrap}
 .profile-header-actions{display:flex;flex-wrap:wrap;gap:8px}
-.profile-speed-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
 .profile-speed-stats{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
 .profile-speed-history{margin:16px 0;padding:12px;border:1px solid #45566b;border-radius:10px;background:#283440}
 .profile-speed-history canvas{display:block;width:100%;height:auto;margin-top:8px}
-.profile-speed-matches,.speed-rankings .public-profile-scores{grid-template-columns:1fr}
+.profile-speed-matches{grid-template-columns:1fr}
 .profile-speed-matches time{color:#c8d3e4;font-size:12px}
 .profile-speed-matches .speed-rating-gain{color:#afdccb}
 .profile-speed-matches .speed-rating-loss{color:#ffb6b3}
-.speed-rankings{margin-top:24px;scroll-margin-top:16px}
 .public-profile [hidden]{display:none}
 .ranking-profile-link{color:#c8deff;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 .ranking-profile-link:hover{color:#fff}

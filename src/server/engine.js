@@ -1,5 +1,6 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
 import {recordProfileGuess, setupProfileStats} from "./profile-stats.js";
+import {recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
 const EPISODE_SET = new Set(EPISODES);
@@ -202,15 +203,20 @@ export async function load(db,id) {
   if(!row)return null;
   return {...row, state:JSON.parse(row.state)};
 }
-export async function persist(db,row,profileGuess) {
+export async function persist(db,row,profileGuess,badgeAward) {
   const update=db.prepare("UPDATE cg_sessions SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?")
     .bind(JSON.stringify(row.state),now(),row.id,row.version);
-  let changed;
+  const statements=[update];
   if(profileGuess){
     const {accountId,episode,correct}=profileGuess;
     await setupProfileStats(db);
-    [changed]=await db.batch([update,recordProfileGuess(db,accountId,episode,correct)]);
-  }else changed=await update.run();
+    statements.push(recordProfileGuess(db,accountId,episode,correct));
+  }
+  if(badgeAward){
+    await setupProfileBadges(db);
+    statements.push(recordProfileBadges(db,badgeAward.accountId,badgeAward.badges,true));
+  }
+  const changed=statements.length===1?await update.run():(await db.batch(statements))[0];
   if(changed.meta?.changes!==1)return false;
   row.version++;
   return true;
@@ -487,7 +493,9 @@ export async function action(db,payload,accountId=null) {
   }
   const profileGuess=accountId && completedEpisode && c.challenge!=="daily" && !ordering(c)
     ?{accountId,episode:completedEpisode,correct}:null;
-  if(!await persist(db,row,profileGuess))return json({error:"Please retry."},409);
+  const badges=c.challenge==="daily"?[]:trackProfileStreak(s,accountId,correct);
+  if(!await persist(db,row,profileGuess,badges.length?{accountId,badges}:null))
+    return json({error:"Please retry."},409);
   return json({...publicState(s),correct,answer:completedEpisode,autoAdvanced,
     ...(s.current.timeline?{timelineSolution:timelineSolution(s)}:{})});
 }

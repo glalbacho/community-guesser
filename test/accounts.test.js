@@ -158,7 +158,7 @@ test("Existing databases keep guest records and publish verified Account scores 
 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
   assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
-    favoriteEpisode:null,stats:null,owner:false,shareStats:false});
+    favoriteEpisode:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:true,streetsAhead:true}});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
 });

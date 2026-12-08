@@ -5,7 +5,6 @@ import {saveProfile} from "../src/server/accounts.js";
 import {allowedFrame,loadRoom,multiplayerAction} from "../src/server/multiplayer.js";
 import {readSpeedProfile,speedRatings} from "../src/server/speed-ratings.js";
 import {onRequest as publicProfile} from "../functions/api/public-profile.js";
-import {onRequest as leaderboard} from "../functions/api/speed-rankings.js";
 
 const now=Date.now();
 const atTest=now+1000;
@@ -84,10 +83,7 @@ test("Ranked Speed uses fixed rules, gates images, and persists one group result
   assert.equal(speed.matches[0].opponents.length,3);
   assert.equal(speed.matches[0].opponents[0].profileId,profiles[0].profileId);
   assert.equal(speed.history.length,1);
-  const board=await leaderboard({env:{DB:db},request:new Request("https://example.test/api/speed-rankings")});
-  const {players:rankings}=await board.json();
-  assert.deepEqual(rankings.map(row=>row.profileId),profiles.map(profile=>profile.profileId));
-  assert.ok(rankings.every(row=>!Object.hasOwn(row,"account_id")));
+  assert.ok(speed.matches[0].opponents.every(row=>!Object.hasOwn(row,"account_id")));
 });
 
 test("Concurrent ranked finishes use the latest Elo and countdown cancellations award no rating",async()=>{

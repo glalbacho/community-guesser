@@ -330,7 +330,7 @@
   async function requestGame(action, details={}) {
     const body=JSON.stringify({action,session:sessionId,...details});
     const headers={"content-type":"application/json"};
-    if(action==="guess"&&challenge!=="daily"&&challenge!=="communityle"&&!isTimeline()){
+    if(action==="guess"&&challenge!=="daily"&&challenge!=="communityle"){
       const token=await playStatsToken();
       if(token)headers.Authorization="Bearer "+token;
     }
@@ -1339,27 +1339,6 @@
   function profileName(player){
     return rankingName({name:player.nickname,profileId:player.profileId});
   }
-  async function loadSpeedRankings(requestVersion){
-    const status=$("speed-rankings-status"), list=$("speed-rankings-list");
-    status.textContent="Loading Speed rankings…";
-    list.replaceChildren();
-    try{
-      const response=await fetch("/api/speed-rankings",{cache:"no-store"});
-      if(!response.ok)throw new Error("Unavailable");
-      const {players}=await response.json();
-      if(!isCurrentHighscoresRequest(requestVersion))return;
-      players.forEach((player,index)=>{
-        const row=document.createElement("li"),name=document.createElement("span"),rating=document.createElement("strong");
-        name.append((index+1)+". ",profileName(player));
-        rating.textContent=speedRatingLabel(player.rating,player.provisional)+" Elo";
-        if(player.provisional)rating.title="Provisional until 10 ranked matches";
-        row.append(name,rating);list.appendChild(row);
-      });
-      status.textContent=players.length?"":"No ranked Speed matches yet.";
-    }catch(_){
-      if(isCurrentHighscoresRequest(requestVersion))status.textContent="Speed rankings are temporarily unavailable.";
-    }
-  }
   async function loadFeaturedOne110(requestVersion){
     featuredOne110Status.textContent="Loading the 110 Club…";
     featuredOne110Finishers.hidden=true;
@@ -1383,7 +1362,6 @@
   async function loadAllHighscores() {
     const requestVersion=++highscoresFetchVersion;
     loadFeaturedOne110(requestVersion);
-    loadSpeedRankings(requestVersion);
     highscoresStatus.textContent="Loading website rankings…";
     highscoresGroups.replaceChildren();
     try{
@@ -1490,6 +1468,8 @@
     profileTitle.textContent=data.nickname;
     $("public-profile-avatar").textContent=profileInitials(data.nickname);
     profileOne110.hidden=!data.one110;
+    $("public-profile-halfway").hidden=!data.badges?.halfwayThrough;
+    $("public-profile-streets-ahead").hidden=!data.badges?.streetsAhead;
     $("profile-speed-challenge").hidden=data.owner;
 
     const {stats}=data;
@@ -1602,14 +1582,10 @@
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
     const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
-      :view==="profile"?"/profile/"+detail:view==="players"&&detail==="all"?"/players/all"
-      :view==="highscores"&&detail==="speed"?"/highscores/speed":"/"+view;
+      :view==="profile"?"/profile/"+detail:view==="players"&&detail==="all"?"/players/all":"/"+view;
     setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
-    if(view==="highscores"){
-      loadAllHighscores();
-      if(detail==="speed")$("speed-rankings").scrollIntoView?.({block:"start"});
-    }
+    if(view==="highscores")loadAllHighscores();
     if(view==="profile")loadPublicProfile(detail);
     if(view==="players"){
       if(detail==="all")playersInput.value="";
@@ -1739,10 +1715,6 @@
   $("profile-find-players")?.addEventListener("click",event=>{
     if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     event.preventDefault();navigateTo("players");
-  });
-  $("profile-speed-rankings")?.addEventListener("click",event=>{
-    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-    event.preventDefault();navigateTo("highscores","speed");
   });
   $("profile-speed-challenge")?.addEventListener("click",()=>{
     const profileId=window.location.hash.slice("#/profile/".length);

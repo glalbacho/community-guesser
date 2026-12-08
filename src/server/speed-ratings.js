@@ -32,7 +32,6 @@ const setup = oncePerDatabase(async db => {
     draws INTEGER NOT NULL,
     losses INTEGER NOT NULL
   )`).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS cg_speed_ratings_rank ON cg_speed_ratings(rating DESC)").run();
 });
 
 export function speedRatings(players) {
@@ -115,12 +114,4 @@ export async function readSpeedProfile(db,accountId) {
     history:history.reverse().map(({at,before,rating})=>({at,before,rating})),
     matches:matches.map(({sequence,...match})=>({...match,
       opponents:opponents.filter(entry=>entry.sequence===sequence).map(({sequence,...entry})=>entry)}))};
-}
-
-export async function readSpeedLeaderboard(db) {
-  await setup(db);
-  const {results} = await db.prepare(`SELECT p.public_id AS profileId,p.nickname,r.rating,r.games
-    FROM cg_speed_ratings r JOIN cg_profiles p ON p.account_id=r.account_id
-    WHERE p.public_id IS NOT NULL ORDER BY r.rating DESC,r.games DESC,p.public_id LIMIT 50`).all();
-  return results.map(player=>({...player,provisional:player.games<provisionalGames}));
 }
