@@ -27,10 +27,6 @@
 .public-profile-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:clamp(20px,4vw,36px);border-bottom:1px solid #455b65;background:radial-gradient(ellipse at top left,#335b53aa,transparent 73%),linear-gradient(120deg,#243c3b,#212833 80%)}
 .public-profile-identity{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(12px,3vw,20px);min-width:0}
 .public-profile-avatar{--avatar-ink:#d3f5e5;--avatar-tint:#365d52;display:grid;place-items:center;width:clamp(48px,10vw,76px);aspect-ratio:1;border:1px solid var(--avatar-ink);border-radius:16px;color:var(--avatar-ink);background:var(--avatar-tint);font-size:clamp(19px,4vw,29px);font-weight:800;letter-spacing:.03em}
-.public-profile-avatar[data-character=jeff],.public-profile-avatar[data-character=pierce]{--avatar-ink:#efe4d5;--avatar-tint:#635144}
-.public-profile-avatar[data-character=britta],.public-profile-avatar[data-character=dean]{--avatar-ink:#ffe1ec;--avatar-tint:#66425d}
-.public-profile-avatar[data-character=abed],.public-profile-avatar[data-character=annie]{--avatar-ink:#d7e9fd;--avatar-tint:#3b5279}
-.public-profile-avatar[data-character=troy],.public-profile-avatar[data-character=shirley]{--avatar-ink:#ffe7b7;--avatar-tint:#665129}
 .public-profile-school{margin:0 0 5px;color:#afdccb;font-size:clamp(10px,2.4vw,12px);font-weight:700;letter-spacing:.11em;text-transform:uppercase;line-height:1.4}
 .public-profile-card h2{margin:0;font-size:clamp(23px,5vw,39px);line-height:1.16;overflow-wrap:anywhere}
 .public-profile-status,.public-profile-content{padding:clamp(18px,4vw,32px)}

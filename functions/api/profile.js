@@ -2,7 +2,6 @@ import {AccountError, readProfile, saveProfile, verifiedAccountId} from "../../s
 import {isEpisode, json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {boundedBody} from "../../src/server/request-body.js";
-import {profileAvatars} from "../../js/profile-options.js";
 
 export async function onRequest({request, env}) {
   if (!env.DB) return json({error: "Accounts are temporarily unavailable."}, 503);
@@ -17,14 +16,12 @@ export async function onRequest({request, env}) {
     const body = await boundedBody(request, 1024);
     if (!body) return json({error: "Request too large."}, 413);
     const input = JSON.parse(new TextDecoder().decode(body));
-    const {nickname, favoriteEpisode, avatar, shareStats} = input ?? {};
+    const {nickname, favoriteEpisode, shareStats} = input ?? {};
     if (favoriteEpisode != null && !isEpisode(favoriteEpisode))
       return json({error: "Choose a valid favorite episode."}, 400);
-    if (avatar != null && (typeof avatar !== "string" || !Object.hasOwn(profileAvatars, avatar)))
-      return json({error: "Choose an available avatar."}, 400);
     if (shareStats !== undefined && typeof shareStats !== "boolean")
       return json({error: "Choose whether to share your play stats."}, 400);
-    return json({profile: await saveProfile(env.DB, id, nickname, {favoriteEpisode, avatar, shareStats})});
+    return json({profile: await saveProfile(env.DB, id, nickname, {favoriteEpisode, shareStats})});
   } catch (error) {
     if (error instanceof AccountError) return json({error: error.message}, error.status);
     if (error instanceof SyntaxError) return json({error: "Invalid request."}, 400);

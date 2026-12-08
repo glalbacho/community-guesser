@@ -9,7 +9,9 @@ const search=(db,q,method="GET")=>onRequest({env:{DB:db},request:new Request(
 
 test("Player search matches public nicknames, prioritizes exact names, and never returns account IDs",async()=>{
   const db=database();
-  const exact=await saveProfile(db,"private-a","Abed",{avatar:"abed",shareStats:false});
+  const exact=await saveProfile(db,"private-a","Abed",{shareStats:false});
+  await db.prepare("ALTER TABLE cg_profiles ADD COLUMN avatar TEXT").run();
+  await db.prepare("UPDATE cg_profiles SET avatar=? WHERE public_id=?").bind("dean",exact.profileId).run();
   const prefix=await saveProfile(db,"private-b","Abed Nadir");
   const substring=await saveProfile(db,"private-c","Evil Abed");
   await saveProfile(db,"private-d","Troy");
@@ -18,8 +20,7 @@ test("Player search matches public nicknames, prioritizes exact names, and never
   assert.equal(response.status,200);
   const data=await response.json();
   assert.deepEqual(data.players.map(x=>x.profileId),[exact.profileId,prefix.profileId,substring.profileId]);
-  assert.deepEqual(Object.keys(data.players[0]).sort(),["avatar","nickname","profileId"]);
-  assert.equal(data.players[0].avatar.id,"abed");
+  assert.deepEqual(data.players[0],{nickname:"Abed",profileId:exact.profileId});
   assert.doesNotMatch(JSON.stringify(data),/private-|shareStats|legacy-private/);
   assert.deepEqual(await (await search(db,"%%")).json(),{players:[],more:false});
   assert.equal((await search(db,"a")).status,400);

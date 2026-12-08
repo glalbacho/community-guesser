@@ -666,7 +666,6 @@
     </form>
     <form id="account-profile" hidden>
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
-      <label>Avatar<select name="avatar"><option value="">My initials</option></select></label>
       <label>Favorite episode<select name="favoriteEpisode"><option value="">Choose an episode (optional)</option></select></label>
       <label class="account-stat-sharing"><input type="checkbox" name="shareStats" checked> Show solo guess stats and my nemesis episode on my public profile</label>
       <button class="primary-action" type="submit">Save profile</button>
@@ -675,7 +674,7 @@
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices and solo episode guess totals in Cloudflare D1. Your nickname, avatar, favorite episode and leaderboard records are public. Other players can see your guess stats when you turn on sharing.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices and solo episode guess totals in Cloudflare D1. Your nickname, initials, favorite episode and leaderboard records are public. Other players can see your guess stats when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

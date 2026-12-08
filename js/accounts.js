@@ -4,7 +4,6 @@ import {
   sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut
 } from "@firebase/auth";
 import {firebaseConfig} from "./firebase-project.js";
-import {profileAvatars} from "./profile-options.js";
 import {
   clearPendingScoreClaim, guestScoreCode, latestGuestScore, pendingScoreClaim, queueScoreClaim, rememberGuestScore
 } from "./guest-score-codes.js";
@@ -21,7 +20,6 @@ const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
 const favoriteEpisodeInput = profileForm.elements.favoriteEpisode;
-const avatarInput = profileForm.elements.avatar;
 const shareStatsInput = profileForm.elements.shareStats;
 const publicProfileLink = $("account-public-profile");
 const accountMenuActions = $("account-menu-actions");
@@ -35,9 +33,6 @@ const busyButtons = [
   $("account-submit"), $("account-change-mode"), $("account-reset"),
   $("account-check"), $("account-resend"), profileForm.querySelector("button"), signOutButton
 ];
-for (const [id, avatar] of Object.entries(profileAvatars)) {
-  avatarInput.add(new Option(`${avatar.name} · ${avatar.initials}`, id));
-}
 const seasons = new Map();
 for (const episode of window.COMMUNITY_EPISODES || []) {
   const season = Number(episode.id.slice(1, 3));
@@ -169,7 +164,6 @@ function openAccount(edit = false) {
   if (edit) {
     nicknameInput.value = profile?.nickname || "";
     favoriteEpisodeInput.value = profile?.favoriteEpisode || "";
-    avatarInput.value = profile?.avatar || "";
     shareStatsInput.checked = profile?.shareStats ?? true;
   }
   render();
@@ -358,7 +352,6 @@ profileForm.addEventListener("submit", event => {
     const savedProfile = await requestProfile(user, {
       nickname: nicknameInput.value,
       favoriteEpisode: favoriteEpisodeInput.value || null,
-      avatar: avatarInput.value || null,
       shareStats: shareStatsInput.checked
     });
     if (version !== profileVersion) return;

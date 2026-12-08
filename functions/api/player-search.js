@@ -1,7 +1,6 @@
 import {setupProfiles} from "../../src/server/accounts.js";
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
-import {profileAvatars} from "../../js/profile-options.js";
 
 const pageSize = 25;
 
@@ -24,7 +23,7 @@ export async function onRequest({request, env}) {
     const limit = await rateLimit(env.DB, request, "player-search", 60, 300, env.DB);
     if (limit) return limit;
     await setupProfiles(env.DB);
-    const publicProfiles = "SELECT public_id,nickname,avatar FROM cg_profiles WHERE public_id IS NOT NULL";
+    const publicProfiles = "SELECT public_id,nickname FROM cg_profiles WHERE public_id IS NOT NULL";
     const rows = browsing
       ? await env.DB.prepare(`${publicProfiles} ORDER BY nickname COLLATE NOCASE,public_id LIMIT ? OFFSET ?`)
         .bind(pageSize + 1, offset).all()
@@ -34,8 +33,7 @@ export async function onRequest({request, env}) {
           nickname COLLATE NOCASE,public_id LIMIT ?`).bind(query,query,query,pageSize + 1).all();
     const matches = rows.results || [];
     return json({players: matches.slice(0,pageSize).map(row => ({
-      profileId: row.public_id, nickname: row.nickname,
-      avatar: Object.hasOwn(profileAvatars,row.avatar) ? {id:row.avatar,...profileAvatars[row.avatar]} : null
+      profileId: row.public_id, nickname: row.nickname
     })), more: matches.length>pageSize});
   } catch (error) {
     console.error("Player search API failed", error);

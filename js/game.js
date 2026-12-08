@@ -1383,13 +1383,13 @@
     }
     return Boolean(episode);
   }
+  function profileInitials(nickname){
+    return nickname.trim().split(/\s+/).slice(0,2)
+      .map(word=>Array.from(word)[0]).join("").toLocaleUpperCase();
+  }
   function showPublicProfile(data){
     profileTitle.textContent=data.nickname;
-    const avatar=$("public-profile-avatar");
-    const initials=data.nickname.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("");
-    avatar.textContent=data.avatar?.initials || initials.toLocaleUpperCase();
-    avatar.dataset.character=data.avatar?.id || "";
-    avatar.title=data.avatar?.name || "";
+    $("public-profile-avatar").textContent=profileInitials(data.nickname);
     profileOne110.hidden=!data.one110;
 
     const {stats}=data;
@@ -1593,8 +1593,7 @@
         const avatar=document.createElement("span");
         avatar.className="public-profile-avatar";
         avatar.setAttribute("aria-hidden","true");
-        avatar.dataset.character=player.avatar?.id||"";
-        avatar.textContent=player.avatar?.initials||player.nickname.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toLocaleUpperCase();
+        avatar.textContent=profileInitials(player.nickname);
         const name=document.createElement("span");name.className="players-result-name";name.textContent=player.nickname;
         const arrow=document.createElement("span");arrow.className="players-result-arrow";arrow.textContent="›";arrow.setAttribute("aria-hidden","true");
         link.append(avatar,name,arrow);li.appendChild(link);playersResults.appendChild(li);

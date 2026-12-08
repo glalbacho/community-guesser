@@ -158,7 +158,7 @@ test("Existing databases keep guest records and publish verified Account scores 
 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
   assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
-    favoriteEpisode:null,avatar:null,stats:null,owner:false,shareStats:false});
+    favoriteEpisode:null,stats:null,owner:false,shareStats:false});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
 });
@@ -251,21 +251,37 @@ test("Optional profile choices validate, persist through a rename and can be cle
   const db = database();
   const token = await sign();
   const save = data => call(profileApi, db, "profile", {token, method: "PUT", data: {nickname: "Abed", ...data}});
-  for (const invalid of [{favoriteEpisode: "S01E99"}, {avatar: "constructor"}, {shareStats: "false"}]) {
+  for (const invalid of [{favoriteEpisode: "S01E99"}, {shareStats: "false"}]) {
     assert.equal((await save(invalid)).status, 400);
   }
-  const {profile: created} = await (await save({favoriteEpisode: "S03E04", avatar: "abed", shareStats: true})).json();
+  const {profile: created} = await (await save({favoriteEpisode: "S03E04", shareStats: true})).json();
   const {profile: renamed} = await (await profile(db, token, "Troy and Abed")).json();
   assert.deepEqual(renamed, {...created, nickname: "Troy and Abed"});
   const publicView = () => call(publicProfileApi, db, "public-profile?id=" + created.profileId);
   const visible = await (await publicView()).json();
   assert.equal(visible.favoriteEpisode, "S03E04");
-  assert.deepEqual(visible.avatar, {id: "abed", name: "Abed Nadir", initials: "AN"});
-  await save({favoriteEpisode: null, avatar: null, shareStats: false});
+  await save({favoriteEpisode: null, shareStats: false});
   const cleared = await (await publicView()).json();
   assert.equal(cleared.favoriteEpisode, null);
-  assert.equal(cleared.avatar, null);
   assert.equal(cleared.stats, null);
+});
+
+test("Legacy avatar selections and submissions do not affect profiles", async () => {
+  const db = database();
+  const token = await sign();
+  const {profile: player} = await (await profile(db, token, "Greendale Student")).json();
+  await db.prepare("ALTER TABLE cg_profiles ADD COLUMN avatar TEXT").run();
+  await db.prepare("UPDATE cg_profiles SET avatar=? WHERE public_id=?")
+    .bind("abed", player.profileId).run();
+  const response = await call(profileApi, db, "profile", {
+    token, method: "PUT", data: {nickname: "Greendale Student", avatar: "dean"}
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).profile, player);
+  assert.equal((await db.prepare("SELECT avatar FROM cg_profiles").first()).avatar, "abed");
+  const visible = await (await call(publicProfileApi, db, "public-profile?id=" + player.profileId)).json();
+  assert.equal(visible.nickname, "Greendale Student");
+  assert.equal(Object.hasOwn(visible, "avatar"), false);
 });
 
 test("Episode stats track accepted signed-in solo guesses once and respect profile sharing", async () => {

@@ -3,7 +3,6 @@ import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
 import {readProfileStats} from "../../src/server/profile-stats.js";
-import {profileAvatars} from "../../js/profile-options.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 
 export async function onRequest({request, env}) {
@@ -15,7 +14,7 @@ export async function onRequest({request, env}) {
     const limit = await rateLimit(env.DB, request, "public-profile", 100, 300, env.DB);
     if (limit) return limit;
     await setupProfiles(env.DB);
-    const profile = await env.DB.prepare(`SELECT account_id,nickname,favorite_episode,avatar,share_stats
+    const profile = await env.DB.prepare(`SELECT account_id,nickname,favorite_episode,share_stats
       FROM cg_profiles WHERE public_id=?`).bind(id).first();
     if (!profile) return json({error: "Profile not found."}, 404);
     await setupFinishers(env.DB);
@@ -29,11 +28,9 @@ export async function onRequest({request, env}) {
     }
     const shareStats = profile.share_stats === "1";
     const stats = owner || shareStats ? await readProfileStats(env.DB, profile.account_id) : null;
-    const avatar = Object.hasOwn(profileAvatars, profile.avatar)
-      ? {id: profile.avatar, ...profileAvatars[profile.avatar]} : null;
     const claimedScores = await readClaimedScores(env.DB, id);
     return json({nickname: profile.nickname, scores: records.results, claimedScores, one110: Boolean(finisher),
-      favoriteEpisode: profile.favorite_episode, avatar, stats, owner, shareStats});
+      favoriteEpisode: profile.favorite_episode, stats, owner, shareStats});
   } catch (error) {
     console.error("Public profile API failed", error);
     return json({error: "Profiles are temporarily unavailable."}, 503);
