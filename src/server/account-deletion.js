@@ -186,7 +186,7 @@ async function purgeData(db,id,now){
     }
     statements.push(db.prepare("DELETE FROM cg_sessions WHERE "+sessions.join(" OR ")).bind(...values));
   }
-  for(const table of ["cg_profile_badges","cg_profile_episode_stats","cg_speed_results","cg_speed_ratings","cg_profiles"]){
+  for(const table of ["cg_profile_badges","cg_profile_episode_stats","cg_speed_results","cg_speed_ratings","cg_profile_routes","cg_profiles"]){
     if(tables.has(table))statements.push(db.prepare("DELETE FROM "+table+" WHERE account_id=?").bind(id));
   }
   if(tables.has("cg_speed_matches")&&tables.has("cg_speed_results")){

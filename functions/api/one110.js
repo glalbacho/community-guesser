@@ -6,6 +6,7 @@ import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupFinishers} from "../../src/server/rankings-db.js";
 import {existingRankingClaim, ONE110_MODE as MODE, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
 import {visibleProfile} from "../../src/server/deletion-state.js";
+import {profileSlugsById} from "../../src/server/profile-routes.js";
 
 const PAGE_SIZE=50;
 const visibleEntry=visibleProfile("cg_one110_finishers.profile_id");
@@ -38,10 +39,11 @@ export async function onRequest({request,env}){
         .bind(before,before,PAGE_SIZE+1).all();
       const list=rows.results||[];
       const page=list.slice(0,PAGE_SIZE);
+      const slugs=await profileSlugsById(env.DB,page.map(row=>row.profile_id));
       const total=await env.DB.prepare(visibleCount).first();
       const sessionId=q.get("session");
       const session=sessionId?await load(env.DB,sessionId):null;
-      return json({entries:page.map(row=>({name:row.name,created_at:row.created_at,...profileLink(row)})),
+      return json({entries:page.map(row=>({name:row.name,created_at:row.created_at,...profileLink(row,slugs)})),
         nextCursor:list.length>PAGE_SIZE?page.at(-1).id:null,
         total:total?.total||0,
         eligible:isWinner(session),submitted:isWinner(session)&&session.submitted===1});

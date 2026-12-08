@@ -1,5 +1,6 @@
 import {oncePerDatabase} from "./schema.js";
 import {visibleAccount} from "./deletion-state.js";
+import {profileSlugsById} from "./profile-routes.js";
 
 const initialRating = 1500;
 const kFactor = 32;
@@ -111,8 +112,12 @@ export async function readSpeedProfile(db,accountId) {
     WHERE r.sequence IN (SELECT value FROM json_each(?)) AND r.account_id<>? AND `+visibleAccount("r.account_id")+`
     ORDER BY r.sequence,r.place,r.nickname`)
     .bind(JSON.stringify(matches.map(match=>match.sequence)),accountId).all();
+  const slugs=await profileSlugsById(db,opponents.map(entry=>entry.profileId));
   return {...rating, provisional:rating.games<provisionalGames,
     history:history.reverse().map(({at,before,rating})=>({at,before,rating})),
     matches:matches.map(({sequence,...match})=>({...match,
-      opponents:opponents.filter(entry=>entry.sequence===sequence).map(({sequence,...entry})=>entry)}))};
+      opponents:opponents.filter(entry=>entry.sequence===sequence).map(({sequence,...entry})=>{
+        const profileSlug=slugs.get(entry.profileId);
+        return {...entry,...(profileSlug?{profileSlug}:{})};
+      })}))};
 }

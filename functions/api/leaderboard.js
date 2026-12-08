@@ -5,6 +5,7 @@ import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupLeaderboard} from "../../src/server/rankings-db.js";
 import {existingRankingClaim, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
 import {visibleProfile} from "../../src/server/deletion-state.js";
+import {profileSlugsById} from "../../src/server/profile-routes.js";
 
 const allowedMode=mode=>typeof mode==="string"&&(
   /^classic:(easy|normal|hard|impossible)$/.test(mode)||
@@ -15,8 +16,11 @@ async function getBoard(db,mode){
   const rows=await db.prepare("SELECT id,name,score,profile_id FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+" ORDER BY score DESC,created_at ASC,id ASC LIMIT 3").bind(mode).all();
   return rows.results||[];
 }
-const publicRow=row=>({name:row.name,score:row.score,...profileLink(row)});
-const publicRows=rows=>rows.map(publicRow);
+const publicRow=(row,slugs)=>({name:row.name,score:row.score,...profileLink(row,slugs)});
+async function publicRows(db,rows){
+  const slugs=await profileSlugsById(db,rows.map(row=>row.profile_id));
+  return rows.map(row=>publicRow(row,slugs));
+}
 export async function onRequest({request,env}){
   if(!env.DB)return json({error:"Cloudflare D1 not configured. Bind a D1 database as DB."},503);
   if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed."},405);
@@ -35,15 +39,16 @@ export async function onRequest({request,env}){
         for(const e of rows.results||[]){
           if(!allowedMode(e.mode))continue;
           if(!grouped.has(e.mode))grouped.set(e.mode,[]);
-          if(grouped.get(e.mode).length<3)grouped.get(e.mode).push(publicRow(e));
+          if(grouped.get(e.mode).length<3)grouped.get(e.mode).push(e);
         }
-        return json({boards:Array.from(grouped,([mode,entries])=>({mode,entries}))});
+        const slugs=await profileSlugsById(env.DB,[...grouped.values()].flat().map(row=>row.profile_id));
+        return json({boards:Array.from(grouped,([mode,entries])=>({mode,entries:entries.map(row=>publicRow(row,slugs))}))});
       }
       const mode=q.get("mode");
       if(!allowedMode(mode))return json({error:"Invalid mode."},400);
       const sessionId=q.get("session");
       const found=sessionId?await load(env.DB,sessionId):null;
-      return json({entries:publicRows(await getBoard(env.DB,mode)),
+      return json({entries:await publicRows(env.DB,await getBoard(env.DB,mode)),
         submitted:found?.mode===mode&&found.submitted===1});
     }
     if(Number(request.headers.get("content-length"))>2048)return json({error:"Request too large."},413);
@@ -57,7 +62,7 @@ export async function onRequest({request,env}){
     if(!session||session.mode!==input.mode||!session.state.finished)
       return json({error:"A completed, server-verified game is required."},403);
     const submitted=async()=>json({error:"This result has already been submitted.",submitted:true,
-      entries:publicRows(await getBoard(env.DB,input.mode)),...await existingRankingClaim(env.DB,hash,session.id)},409);
+      entries:await publicRows(env.DB,await getBoard(env.DB,input.mode)),...await existingRankingClaim(env.DB,hash,session.id)},409);
     if(session.submitted)return await submitted();
     const score=session.state.score;
     if(!Number.isInteger(score)||score<1||score>100000)
@@ -78,13 +83,13 @@ export async function onRequest({request,env}){
         " AND id NOT IN (SELECT id FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+" ORDER BY score DESC,created_at ASC,id ASC LIMIT 3)")
         .bind(input.mode,input.mode)
     ]);
-    const after=await getBoard(env.DB,input.mode);
+    const entries=await publicRows(env.DB,await getBoard(env.DB,input.mode));
     if(inserted.meta?.changes!==1){
       const current=await load(env.DB,input.session);
       if(current?.submitted)return await submitted();
-      return json({error:"This result is not in the website Top 3.",accepted:false,entries:publicRows(after)},409);
+      return json({error:"This result is not in the website Top 3.",accepted:false,entries},409);
     }
-    return json({accepted:true,score,entries:publicRows(after),...receipt},201);
+    return json({accepted:true,score,entries,...receipt},201);
   }catch(error){
     if(error instanceof AccountError)return json({error:error.message},error.status);
     console.error("Leaderboard error",error);

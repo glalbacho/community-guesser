@@ -1,4 +1,4 @@
-import {AccountError, isPublicProfileId, setupProfiles, verifiedAccountId} from "../../src/server/accounts.js";
+import {AccountError, setupProfiles, verifiedAccountId} from "../../src/server/accounts.js";
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
@@ -6,20 +6,22 @@ import {readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 import {readSpeedProfile} from "../../src/server/speed-ratings.js";
 import {readProfileBadges} from "../../src/server/profile-badges.js";
-import {visibleAccount} from "../../src/server/deletion-state.js";
+import {resolvePublicProfile,withProfileSlugs} from "../../src/server/profile-routes.js";
 
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
-  const id = new URL(request.url).searchParams.get("id");
-  if (!isPublicProfileId(id)) return json({error: "Profile not found."}, 404);
+  const params=new URL(request.url).searchParams;
+  const reference=params.get("ref")??params.get("id");
+  if (!reference || reference.length>101) return json({error: "Profile not found."}, 404);
   if (!env.DB) return json({error: "Profiles are temporarily unavailable."}, 503);
   try {
     const limit = await rateLimit(env.DB, request, "public-profile", 100, 300, env.DB);
     if (limit) return limit;
     await setupProfiles(env.DB);
-    const profile = await env.DB.prepare(`SELECT account_id,nickname,favorite_episode,share_stats
-      FROM cg_profiles WHERE public_id=? AND `+visibleAccount("cg_profiles.account_id")).bind(id).first();
+    const profile=await resolvePublicProfile(env.DB,reference);
     if (!profile) return json({error: "Profile not found."}, 404);
+    const id=profile.public_id;
+    const [named]=await withProfileSlugs(env.DB,[profile]);
     await setupFinishers(env.DB);
     const records = await env.DB.prepare(`SELECT mode, MAX(score) AS score FROM cg_leaderboard
       WHERE profile_id=? GROUP BY mode ORDER BY mode`).bind(id).all();
@@ -35,7 +37,7 @@ export async function onRequest({request, env}) {
     const speed = await readSpeedProfile(env.DB, profile.account_id);
     const one110 = Boolean(finisher);
     const badges = await readProfileBadges(env.DB,profile.account_id,{scores:[...records.results,...claimedScores],one110});
-    return json({nickname: profile.nickname, scores: records.results, claimedScores, one110, badges,
+    return json({nickname: profile.nickname, profileId:id, profileSlug:named.profile_slug, scores: records.results, claimedScores, one110, badges,
       favoriteEpisode: profile.favorite_episode, stats, owner, shareStats, ...(speed?{speed}:{})});
   } catch (error) {
     console.error("Public profile API failed", error);

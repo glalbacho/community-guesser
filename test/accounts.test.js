@@ -79,7 +79,7 @@ test("Profile creation and rename preserve a stable public ID separate from the 
   assert.match(created.profileId,/^[a-f0-9-]{36}$/);
   assert.doesNotMatch(JSON.stringify(created),/account-a|private@example\.test/);
   assert.deepEqual(await (await profile(db, second)).json(), {profile: null});
-  const renamed = {profile: {...created, nickname: "Abed"}};
+  const renamed = {profile: {...created, nickname: "Abed", profileSlug:"Abed"}};
   assert.deepEqual(await (await profile(db, first, "Abed")).json(), renamed);
   assert.deepEqual(await (await profile(db, first)).json(), renamed);
 });
@@ -142,7 +142,7 @@ test("Existing databases keep guest records and publish verified Account scores 
   assert.equal((await load(db,session)).submitted,1);
   const catalog=await (await call(leaderboardApi,db,"leaderboard?catalog=1")).json();
   assert.deepEqual(catalog.boards[0].entries,[
-    {name:migrated.nickname,score:8,profileId:publicId},
+    {name:migrated.nickname,score:8,profileId:publicId,profileSlug:migrated.nickname},
     {name:"Earlier Guest",score:5}
   ]);
   const winningSession=await seedGame("challenge:one110",{
@@ -157,7 +157,8 @@ test("Existing databases keep guest records and publish verified Account scores 
   assert.equal((await load(db,winningSession)).submitted,1);
 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
-  assert.deepEqual(publicData,{nickname:migrated.nickname,scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
+  assert.deepEqual(publicData,{nickname:migrated.nickname,profileId:publicId,profileSlug:migrated.nickname,
+    scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
     favoriteEpisode:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:true,streetsAhead:true}});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
@@ -205,7 +206,7 @@ test("Guest ranking codes are private, recoverable on submit retry and claimed b
   const owner = firstWon ? player : other;
   assert.equal((await claim(firstWon?first:second, code.toUpperCase())).status,200);
   const visible = await (await call(leaderboardApi, db, "leaderboard?mode="+mode)).json();
-  assert.deepEqual(visible.entries,[{name:"Guest player",score:7,profileId:owner.profileId}]);
+  assert.deepEqual(visible.entries,[{name:"Guest player",score:7,profileId:owner.profileId,profileSlug:owner.nickname}]);
   assert.deepEqual((await view(owner.profileId)).claimedScores,[]);
 
   const displacedCode = crypto.randomUUID();
@@ -256,7 +257,7 @@ test("Optional profile choices validate, persist through a rename and can be cle
   }
   const {profile: created} = await (await save({favoriteEpisode: "S03E04", shareStats: true})).json();
   const {profile: renamed} = await (await profile(db, token, "Troy and Abed")).json();
-  assert.deepEqual(renamed, {...created, nickname: "Troy and Abed"});
+  assert.deepEqual(renamed, {...created, nickname: "Troy and Abed",profileSlug:"Troy and Abed"});
   const publicView = () => call(publicProfileApi, db, "public-profile?id=" + created.profileId);
   const visible = await (await publicView()).json();
   assert.equal(visible.favoriteEpisode, "S03E04");

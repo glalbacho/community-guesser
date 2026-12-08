@@ -51,7 +51,7 @@
   const profileView=$("profile-view"), profileTitle=$("public-profile-title"), profileStatus=$("public-profile-status");
   const profileHeader=$("public-profile-header");
   const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
-  let profileFetchVersion=0;
+  let profileFetchVersion=0,viewedProfileId=null,viewedProfileRef=null;
   const playersView=$("players-view");
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
@@ -485,7 +485,7 @@
     const name=document.createElement(entry.profileId?"a":"span");
     name.textContent=entry.name;
     if(entry.profileId){
-      name.href="#/profile/"+encodeURIComponent(entry.profileId);
+      name.href="#/profile/"+encodeURIComponent(entry.profileSlug||entry.profileId);
       name.classList.add("ranking-profile-link");
     }
     return name;
@@ -1337,7 +1337,7 @@
   const isCurrentHighscoresRequest=version=>version===highscoresFetchVersion&&highscoresOpenState;
   const speedRatingLabel=(rating,provisional=false)=>Math.round(rating).toLocaleString()+(provisional?"?":"");
   function profileName(player){
-    return rankingName({name:player.nickname,profileId:player.profileId});
+    return rankingName({name:player.nickname,profileId:player.profileId,profileSlug:player.profileSlug});
   }
   async function loadFeaturedOne110(requestVersion){
     featuredOne110Status.textContent="Loading the 110 Club…";
@@ -1514,23 +1514,39 @@
       list.appendChild(item);
     }
   }
-  async function loadPublicProfile(id){
+  async function fetchPublicProfile(reference,token){
+    const headers=token?{Authorization:"Bearer "+token}:{};
+    const response=await fetch("/api/public-profile?ref="+encodeURIComponent(reference),{cache:"no-store",headers});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Profile unavailable.");
+    return data;
+  }
+  async function loadPublicProfile(reference){
     const version=++profileFetchVersion;
+    viewedProfileId=null;
+    viewedProfileRef=reference;
     profileHeader.hidden=true;
     profileStatus.textContent="Loading profile…";
     $("public-profile-content").hidden=true;
     profileScores.replaceChildren();
     try{
-      const token=await playStatsToken(id);
+      const token=await playStatsToken(reference);
       if(version!==profileFetchVersion||activeView!=="profile")return;
-      const headers=token?{Authorization:"Bearer "+token}:{};
-      const response=await fetch("/api/public-profile?id="+encodeURIComponent(id),{cache:"no-store",headers});
-      const data=await response.json();
+      let data=await fetchPublicProfile(reference,token);
       if(version!==profileFetchVersion||activeView!=="profile")return;
-      if(!response.ok)throw new Error(data.error||"Profile unavailable.");
+      if(!token&&data.profileId){
+        const ownerToken=await playStatsToken(data.profileId);
+        if(version!==profileFetchVersion||activeView!=="profile")return;
+        if(ownerToken)data=await fetchPublicProfile(data.profileId,ownerToken);
+      }
+      if(version!==profileFetchVersion||activeView!=="profile")return;
+      viewedProfileId=data.profileId;
+      viewedProfileRef=data.profileSlug;
+      if(data.profileSlug)setRoute("/profile/"+encodeURIComponent(data.profileSlug),{replace:true});
       showPublicProfile(data);
       profileHeader.hidden=false;
       profileStatus.textContent="";
+      document.dispatchEvent(new CustomEvent("community:profile-viewed"));
     }catch(error){
       if(version===profileFetchVersion&&activeView==="profile")
         profileStatus.textContent=error.message||"Profile unavailable.";
@@ -1538,8 +1554,10 @@
   }
   function refreshViewedProfile(event){
     if(activeView!=="profile")return;
-    const id=window.location.hash.slice("#/profile/".length);
-    if(id===event.detail.profileId||id===event.detail.previousProfileId)loadPublicProfile(id);
+    const {profileId,previousProfileId,profileSlug,previousProfileSlug}=event.detail;
+    const affected=[profileId,previousProfileId,profileSlug,previousProfileSlug].filter(Boolean);
+    if(affected.includes(viewedProfileId)||affected.includes(viewedProfileRef))
+      loadPublicProfile(viewedProfileId||viewedProfileRef);
   }
   document.addEventListener("community:profile-saved",refreshViewedProfile);
   document.addEventListener("community:profile-access",refreshViewedProfile);
@@ -1585,7 +1603,7 @@
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
     const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
-      :view==="profile"?"/profile/"+detail:view==="players"&&detail==="all"?"/players/all":"/"+view;
+      :view==="profile"?"/profile/"+encodeURIComponent(detail):view==="players"&&detail==="all"?"/players/all":"/"+view;
     setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
@@ -1601,7 +1619,9 @@
     const parts=raw.replace(/^\//,"").split("/");
     const name=parts[0];
     if(name==="profile"){
-      navigateTo("profile",parts[1]||"");
+      let reference="";
+      try{reference=decodeURIComponent(parts[1]||"");}catch(_){}
+      navigateTo("profile",reference);
       return;
     }
     if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"||name==="players"){
@@ -1668,11 +1688,12 @@
       if(!response.ok)throw new Error(data.error||"Player search unavailable.");
       for(const player of data.players){
         const li=document.createElement("li"),link=document.createElement("a");
-        link.href="#/profile/"+encodeURIComponent(player.profileId);
+        const reference=player.profileSlug||player.profileId;
+        link.href="#/profile/"+encodeURIComponent(reference);
         link.addEventListener("click",event=>{
           if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
           event.preventDefault();
-          navigateTo("profile",player.profileId);
+          navigateTo("profile",reference);
         });
         const avatar=document.createElement("span");
         avatar.className="public-profile-avatar";
@@ -1720,7 +1741,8 @@
     event.preventDefault();navigateTo("players");
   });
   $("profile-speed-challenge")?.addEventListener("click",()=>{
-    const profileId=window.location.hash.slice("#/profile/".length);
+    const profileId=viewedProfileId;
+    if(!profileId)return;
     const nickname=profileTitle.textContent;
     navigateTo("multiplayer");
     document.dispatchEvent(new CustomEvent("community:create-speed-challenge",{detail:{profileId,nickname}}));

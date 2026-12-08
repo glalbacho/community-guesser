@@ -3,6 +3,9 @@ import {firebaseConfig} from "../../js/firebase-project.js";
 import {MAX_NICKNAME_LENGTH, normalizeNickname} from "./nicknames.js";
 import {addTextColumn, oncePerDatabase} from "./schema.js";
 import {accountRecentlyDeleted, deletionHash, deletionStatus, setupDeletion, visibleAccount} from "./deletion-state.js";
+import {setupProfileRoutes, withProfileSlugs} from "./profile-routes.js";
+
+export {isPublicProfileId} from "./profile-routes.js";
 
 const issuer = "https://securetoken.google.com/" + firebaseConfig.projectId;
 const keys = createRemoteJWKSet(new URL(
@@ -58,6 +61,7 @@ export async function requireActiveAccount(db,id) {
 
 export const setupProfiles = oncePerDatabase(async db => {
   await setupDeletion(db);
+  await setupProfileRoutes(db);
   await db.prepare(`CREATE TABLE IF NOT EXISTS cg_profiles (
     account_id TEXT PRIMARY KEY NOT NULL,
     nickname TEXT NOT NULL,
@@ -69,22 +73,19 @@ export const setupProfiles = oncePerDatabase(async db => {
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cg_profiles_public ON cg_profiles(public_id)").run();
 });
 
-export const isPublicProfileId = value => typeof value === "string" &&
-  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
-
 export async function readProfile(db, accountId) {
   await setupProfiles(db);
-  const query = "SELECT nickname,public_id,favorite_episode,share_stats FROM cg_profiles WHERE account_id=? AND "+visibleAccount("cg_profiles.account_id");
+  const query = "SELECT account_id,nickname,public_id,favorite_episode,share_stats FROM cg_profiles WHERE account_id=? AND "+visibleAccount("cg_profiles.account_id");
   let profile = await db.prepare(query).bind(accountId).first();
   if (profile && !profile.public_id) {
     await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=? AND public_id IS NULL")
       .bind(crypto.randomUUID(), accountId).run();
     profile = await db.prepare(query).bind(accountId).first();
   }
-  return profile ? {
-    nickname: profile.nickname, profileId: profile.public_id, favoriteEpisode: profile.favorite_episode,
-    shareStats: profile.share_stats === "1"
-  } : null;
+  if(!profile)return null;
+  const [named]=await withProfileSlugs(db,[profile]);
+  return {nickname:profile.nickname,profileId:profile.public_id,profileSlug:named.profile_slug,
+    favoriteEpisode:profile.favorite_episode,shareStats:profile.share_stats==="1"};
 }
 
 export async function saveProfile(db, accountId, value, {favoriteEpisode, shareStats} = {}) {

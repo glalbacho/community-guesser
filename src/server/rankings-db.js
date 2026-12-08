@@ -32,4 +32,8 @@ export async function rankingIdentity(db, request, guestName) {
   return {name, profileId: null};
 }
 
-export const profileLink = row => row.profile_id ? {profileId: row.profile_id} : {};
+export function profileLink(row,slugs) {
+  if(!row.profile_id)return {};
+  const profileSlug=slugs.get(row.profile_id);
+  return {profileId:row.profile_id,...(profileSlug?{profileSlug}:{})};
+}

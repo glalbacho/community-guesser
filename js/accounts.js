@@ -157,23 +157,26 @@ function render() {
 }
 
 function updatePublicProfileEdit() {
-  publicProfileEdit.hidden = !profile?.profileId || location.hash !== "#/profile/" + profile.profileId;
+  publicProfileEdit.hidden = !profile?.profileId || ![profile.profileId,profile.profileSlug]
+    .some(reference=>reference&&location.hash==="#/profile/"+encodeURIComponent(reference));
 }
 
 function setProfile(nextProfile) {
   const previousNickname = profile?.nickname || "";
   const previousProfileId = profile?.profileId;
+  const previousProfileSlug = profile?.profileSlug;
   profile = nextProfile;
   const nickname = profile?.nickname || "";
   nicknameInput.value = nickname;
   publicProfileLink.hidden = !profile?.profileId;
-  if (profile?.profileId) publicProfileLink.href = "#/profile/" + profile.profileId;
+  if (profile?.profileId) publicProfileLink.href = "#/profile/" + encodeURIComponent(profile.profileSlug||profile.profileId);
   else publicProfileLink.removeAttribute("href");
   render();
   if (nickname !== previousNickname)
     document.dispatchEvent(new CustomEvent("community:account-profile", {detail: {nickname}}));
   if (previousProfileId !== profile?.profileId)
-    document.dispatchEvent(new CustomEvent("community:profile-access", {detail: {previousProfileId, profileId: profile?.profileId}}));
+    document.dispatchEvent(new CustomEvent("community:profile-access", {detail: {previousProfileId,previousProfileSlug,
+      profileId:profile?.profileId,profileSlug:profile?.profileSlug}}));
 }
 
 function setMode(nextMode) {
@@ -329,6 +332,7 @@ scoreClaimForm.addEventListener("submit", event => {
   } else void redeemGuestScore(code);
 });
 window.addEventListener("hashchange", updatePublicProfileEdit);
+document.addEventListener("community:profile-viewed",updatePublicProfileEdit);
 publicProfileLink.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
   passwordInput.value="";
@@ -506,10 +510,11 @@ window.COMMUNITY_ACCOUNT = {
     if (!auth.currentUser) showMessage("Sign in or create an account to add your score.");
     else void continueScoreClaim();
   },
-  async playStatsToken(profileId) {
+  async playStatsToken(reference) {
     await auth.authStateReady();
     const user = auth.currentUser;
-    if (!user?.emailVerified || deletionDeadline || (profileId && profile?.profileId !== profileId)) return null;
+    if (!user?.emailVerified || deletionDeadline ||
+      (reference&&reference!==profile?.profileId&&reference!==profile?.profileSlug)) return null;
     const token = await user.getIdToken();
     return auth.currentUser === user ? token : null;
   },
