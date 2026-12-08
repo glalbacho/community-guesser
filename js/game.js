@@ -942,9 +942,13 @@
     communityleShowResult.hidden=false;
     openCommunityleResult();
   }
+  function numbersOnly() {
+    return (challenge === "classic" && (mode === "hard" || mode === "impossible")) ||
+      customHas("numbers");
+  }
+
   function displayLabel(ep) {
-    return ((challenge === "classic" && (mode === "hard" || mode === "impossible")) ||
-      customHas("numbers")) ? ep.id : label(ep);
+    return numbersOnly() ? ep.id : label(ep);
   }
 
   function candidateEpisodes() {
@@ -955,11 +959,11 @@
     return episodes;
   }
 
-  function search(value) {
+  function search(value, forSubmission = false) {
     const available = candidateEpisodes();
     const query = value.trim();
     // Empty and lone separator characters are intermediate inputs, not failed searches.
-    if (!query || /^[sxe]$/i.test(query)) return available;
+    if (!query || /^[sxe]$/i.test(query)) return forSubmission && numbersOnly() ? [] : available;
 
     // E1 / x1 means *episode 1*, not episodes 10–19.
     const byEpisode = query.match(/^[ex]\s*(\d*)$/i);
@@ -995,7 +999,8 @@
         : available.filter(ep => seasonNumber(ep) === n);
     }
 
-    // Existing episode-title search.
+    if (numbersOnly()) return forSubmission ? [] : available;
+
     const normalized = normalize(query);
     return available.filter(ep => normalize(label(ep)).includes(normalized));
   }
@@ -2967,7 +2972,7 @@
   }
 
   function resolveInput() {
-    const matches = search(input.value);
+    const matches = search(input.value, true);
     const candidate = selected && matches.some(ep=>ep.id===selected.id)
       ?selected:(matches.length === 1 ? matches[0] : null);
     if (!candidate || (challenge === "custom" && !customSeasons.includes(seasonNumber(candidate)))) {

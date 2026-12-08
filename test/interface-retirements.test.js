@@ -64,6 +64,34 @@ test("Hide-solved Custom option is conditional and removes only verified solved 
   assert.match(game,/else if\(challenge!=="custom"\)checkBoard\(finalScore\)/);
 });
 
+test("Numbers-only guessing ignores titles while keeping numeric suggestions",()=>{
+  const episodes=[
+    {id:"S02E08",title:"Cooperative Calligraphy"},
+    {id:"S03E08",title:"Documentary Filmmaking: Redux"},
+    {id:"S03E09",title:"Foosball and Nocturnal Vigilantism"}
+  ];
+  const helpers=game.slice(game.indexOf("  const label = ep =>"),game.indexOf("  const seasonNumber ="));
+  const lookup=game.slice(game.indexOf("  function numbersOnly()"),game.indexOf("  function closeSuggestions()"));
+  const searchFor=new Function("episodes","challenge","mode","customNumbers",helpers+
+    "const seasonNumber = ep => Number(ep.id.slice(1,3));"+
+    "const customHas = feature => challenge === 'custom' && customNumbers && feature === 'numbers';"+
+    "const customSeasons = [3]; const hideSolvedEnabled = () => false;"+
+    lookup+"return search;");
+  for(const [challenge,mode] of [["classic","hard"],["classic","impossible"],["custom","normal"]]){
+    const search=searchFor(episodes,challenge,mode,true);
+    const available=search("");
+    assert.deepEqual(search("red"),available);
+    assert.deepEqual(search("red",true),[]);
+    for(const query of ["3 8","3x08","S03E08"]){
+      assert.deepEqual(search(query,true),[episodes[1]]);
+    }
+    assert.deepEqual(search("x8"),available.filter(ep=>ep.id.endsWith("E08")));
+  }
+  assert.deepEqual(searchFor([episodes[1]],"custom","normal",true)("red",true),[]);
+  assert.deepEqual(searchFor(episodes,"classic","normal",false)("red"),[episodes[1]]);
+  assert.deepEqual(searchFor(episodes,"custom","normal",false)("red",true),[episodes[1]]);
+});
+
 test("Communityle branding has no hyphen while the existing game route and IDs stay stable",()=>{
   assert.doesNotMatch(html,/Community-le|COMMUNITY-LE/);
   assert.doesNotMatch(game,/Community-le|COMMUNITY-LE/);

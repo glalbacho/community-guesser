@@ -525,6 +525,21 @@ test("A two-player lobby shows the host's Hard Mode and the guest's Four Choices
   h.host.node("mp-guess").value=s.sequence[0].episode;
   await h.host.event("mp-guess","input");
   assert.deepEqual(h.host.node("mp-suggestions").children.map(item=>item.textContent),[s.sequence[0].episode]);
+
+  async function suggestionsFor(query){
+    h.host.node("mp-guess").value=query;
+    await h.host.event("mp-guess","input");
+    return h.host.node("mp-suggestions").children.map(item=>item.textContent);
+  }
+  const unfiltered=await suggestionsFor("red");
+  assert.equal(unfiltered.length,110);
+  assert.ok(unfiltered.every(value=>/^S\d\dE\d\d$/.test(value)));
+  assert.deepEqual(await suggestionsFor("x8"),unfiltered.filter(id=>id.endsWith("E08")));
+  for(const query of ["3 8","3x08","S03E08"]){
+    assert.deepEqual(await suggestionsFor(query),["S03E08"]);
+  }
+  await h.host.answer("red");
+  assert.equal(h.host.apiRequests.some(request=>request.action==="guess"),false);
 });
 
 test("On the Clock preloads a private turn, shows both clocks and keeps the waiting player blind",async()=>{

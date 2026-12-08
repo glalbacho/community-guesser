@@ -65,7 +65,8 @@
     }});
   const credentialKey=room=>"community-guesser-mp-member-v1:"+room;
   const label=id=>byId[id]?id+" "+byId[id].title:id;
-  const guessLabel=id=>(state?.me.numbersOnly??state?.room.settings.guess?.features.numbers)?id:label(id);
+  const numbersOnly=()=>state?.me.numbersOnly??state?.room.settings.guess?.features.numbers;
+  const guessLabel=id=>numbersOnly()?id:label(id);
   const answerLabel=answer=>[answer.answer&&label(answer.answer),answer.order].filter(Boolean).join(" · ");
   const now=()=>Date.now()+offset;
   const routeCode=()=>window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase()||"";
@@ -88,7 +89,7 @@
     messageUntil=now()+3000;
   }
   function clearSuggestions(){suggestions.replaceChildren();suggestions.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");highlighted=-1;}
-  function matches(query){
+  function matches(query, forSubmission=false){
     const q=query.trim().toLowerCase();
     if(!q)return [];
     const config=state?.room.settings.guess;
@@ -96,10 +97,13 @@
       (!config.features.endTags||ep.id!=="S01E01"))&&!state?.me.solved?.includes(ep.id));
     const numeric=q.match(/^s?0*(\d+)\s*(?:e|x|\s)\s*0*(\d+)$/);
     if(numeric)return pool.filter(ep=>Number(ep.id.slice(1,3))===Number(numeric[1])&&Number(ep.id.slice(4))===Number(numeric[2]));
+    const episode=q.match(/^[ex]\s*(\d+)$/);
+    if(episode)return pool.filter(ep=>Number(ep.id.slice(4))===Number(episode[1]));
     const season=q.match(/^s?0*(\d+)(?:e|x)?$/);
     if(season)return pool.filter(ep=>Number(ep.id.slice(1,3))===Number(season[1]));
+    if(numbersOnly())return forSubmission?[]:pool;
     const normalized=q.replace(/[^a-z0-9]+/g," ").trim();
-    return pool.filter(ep=>guessLabel(ep.id).toLowerCase().replace(/[^a-z0-9]+/g," ").includes(normalized));
+    return pool.filter(ep=>label(ep.id).toLowerCase().replace(/[^a-z0-9]+/g," ").includes(normalized));
   }
   function choose(ep){selected=ep;input.value=guessLabel(ep.id);clearSuggestions();input.focus({preventScroll:true});}
   function fitGameView(smooth=false){
@@ -802,7 +806,7 @@
     event.preventDefault();if(submit.disabled||!state?.round)return;
     if(state.round.timeline){submitRound(timelineItems.map(item=>item.frame.token));return;}
     if(state.round.choices)return;
-    const found=selected||((visible=matches(input.value)).length===1?visible[0]:null);
+    const found=selected||((visible=matches(input.value,true)).length===1?visible[0]:null);
     if(!found){feedback("Choose an episode from the list.",true);showSuggestions();return;}
     clearSuggestions();
     submitRound(found.id);
