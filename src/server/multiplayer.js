@@ -9,6 +9,7 @@ import {DRAWING_TTL, validDrawing, setupDrawingStorage, writeDrawing, drawingMat
 import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,completeClockTurn,expireClock,publicClock} from "./on-the-clock.js";
 import {prepareSpeedResult} from "./speed-ratings.js";
 import {isPublicProfileId} from "./accounts.js";
+import {deletionStatus, visibleAccount} from "./deletion-state.js";
 
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
 const isClock=s=>s.mode==="onTheClock";
@@ -427,7 +428,7 @@ async function create(db,input,at,account){
   if(isChallenge){
     requireThat(account,"Sign in with a verified account to challenge a player.",403);
     requireThat(input.mode==="speed"&&isPublicProfileId(input.opponentProfileId),"Choose a player to challenge.");
-    const opponent=await db.prepare("SELECT account_id FROM cg_profiles WHERE public_id=?")
+    const opponent=await db.prepare("SELECT account_id FROM cg_profiles WHERE public_id=? AND "+visibleAccount("cg_profiles.account_id"))
       .bind(input.opponentProfileId).first();
     requireThat(opponent&&opponent.account_id!==account.id,"Choose another player to challenge.",409);
     opponentAccountId=opponent.account_id;
@@ -509,6 +510,7 @@ async function perform(db,input,at,upload,account){
       s.players.push(p);delete s.settings.handicap;changed=true;
     }
     requireThat(p,"Your lobby session is unavailable. Join again.",403);
+    if(p.accountId)requireThat(!await deletionStatus(db,p.accountId),"This account is scheduled for deletion.",423);
     if(input.action==="join")extra.credentials={token:p.token};
     if(oldPhase==="playing"&&isRankedSpeed(s)&&at-p.lastSeen>=OFFLINE)
       changed=tick(s,at)||changed;

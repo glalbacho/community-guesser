@@ -437,6 +437,7 @@ export async function action(db,payload,accountId=null) {
   }
   if(payload.action!=="guess")return json({error:"Unsupported action."},400);
   if(s.awaitingNext||!s.current)return json({error:"Complete or advance the current round first."},409);
+  if(accountId&&!s.ownerAccountId)s.ownerAccountId=accountId;
   // Inactivity is measured from the last actual play, not a stale page view.
   if(s.cooldownAt&&now()-s.cooldownAt>=COOLDOWN_TIMEOUT)s.cooldown=[];
   s.cooldownAt=now();

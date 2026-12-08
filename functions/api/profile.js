@@ -1,4 +1,6 @@
-import {AccountError, readProfile, saveProfile, verifiedAccountId} from "../../src/server/accounts.js";
+import {AccountError, readProfile, requireActiveAccount, saveProfile, verifiedAccountId} from "../../src/server/accounts.js";
+import {deletionWorkerReady} from "../../src/server/account-deletion.js";
+import {accountRecentlyDeleted, deletionStatus} from "../../src/server/deletion-state.js";
 import {isEpisode, json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {boundedBody} from "../../src/server/request-body.js";
@@ -11,7 +13,14 @@ export async function onRequest({request, env}) {
     const limit = await rateLimit(env.DB, request, writing ? "profile-write" : "profile-read", writing ? 20 : 100);
     if (limit) return limit;
     const id = await verifiedAccountId(request);
-    if (!writing) return json({profile: await readProfile(env.DB, id)});
+    if (!writing) {
+      if(await accountRecentlyDeleted(env.DB,id))return json({error:"This account was deleted. Sign out to continue."},401);
+      const deadline=await deletionStatus(env.DB,id);
+      if(deadline)return json({profile:null,deletionDeadline:deadline});
+      const canDelete=env.ACCOUNT_DELETION&&await deletionWorkerReady(env.DB);
+      return json({profile:await readProfile(env.DB,id),...(canDelete?{canDelete:true}:{})});
+    }
+    await requireActiveAccount(env.DB,id);
 
     const body = await boundedBody(request, 1024);
     if (!body) return json({error: "Request too large."}, 413);

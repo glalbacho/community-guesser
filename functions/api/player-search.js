@@ -1,6 +1,7 @@
 import {setupProfiles} from "../../src/server/accounts.js";
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
+import {visibleAccount} from "../../src/server/deletion-state.js";
 
 const pageSize = 25;
 
@@ -23,7 +24,7 @@ export async function onRequest({request, env}) {
     const limit = await rateLimit(env.DB, request, "player-search", 60, 300, env.DB);
     if (limit) return limit;
     await setupProfiles(env.DB);
-    const publicProfiles = "SELECT public_id,nickname FROM cg_profiles WHERE public_id IS NOT NULL";
+    const publicProfiles = "SELECT public_id,nickname FROM cg_profiles WHERE public_id IS NOT NULL AND "+visibleAccount("cg_profiles.account_id");
     const rows = browsing
       ? await env.DB.prepare(`${publicProfiles} ORDER BY nickname COLLATE NOCASE,public_id LIMIT ? OFFSET ?`)
         .bind(pageSize + 1, offset).all()

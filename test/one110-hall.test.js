@@ -23,6 +23,7 @@ function createDb(){
           throw Error("Unhandled first: "+sql);
         },
         async all(){
+          if(sql==="PRAGMA table_info(cg_profiles)")return {results:["public_id","favorite_episode","share_stats"].map(name=>({name}))};
           if(sql.startsWith("PRAGMA table_info"))return {results:[{name:"profile_id"}]};
           if(sql.startsWith("SELECT id,name,created_at,profile_id FROM cg_one110_finishers")){
             const [before,,limit]=this.values;

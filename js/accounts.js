@@ -1,7 +1,8 @@
 import {initializeApp} from "@firebase/app";
 import {
   createUserWithEmailAndPassword, getAuth, onAuthStateChanged, reload,
-  sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut
+  sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  ActionCodeURL, EmailAuthProvider, isSignInWithEmailLink, reauthenticateWithCredential, signInWithEmailLink
 } from "@firebase/auth";
 import {firebaseConfig} from "./firebase-project.js";
 import {
@@ -28,10 +29,15 @@ const publicProfileEdit = $("public-profile-edit");
 const verifyPanel = $("account-verify");
 const signOutButton = $("account-sign-out");
 const message = $("account-message");
+const deleteForm=$("account-delete-confirm");
+const deleteSubmit=$("account-delete-submit");
+const recoveryForm=$("account-recovery");
+const recoverySubmit=$("account-recovery-submit");
 const openButtons = document.querySelectorAll("[data-open-account]");
 const busyButtons = [
   $("account-submit"), $("account-change-mode"), $("account-reset"),
-  $("account-check"), $("account-resend"), profileForm.querySelector("button"), signOutButton
+  $("account-check"), $("account-resend"), profileForm.querySelector("button"), signOutButton,
+  recoverySubmit,$("account-recovery-send")
 ];
 const seasons = new Map();
 for (const episode of window.COMMUNITY_EPISODES || []) {
@@ -52,12 +58,23 @@ let editingProfile = false;
 let loadingProfile = false;
 let enteringClaimCode = false;
 let redeemingScore = false;
+let canDelete=false, deletionDeadline=null, confirmingDeletion=false, recoveryUser=null;
 
 const continuation = new URL("/", location.origin);
 continuation.searchParams.set("account", "1");
 const actionSettings = {url: continuation.href};
 const returnUrl = new URL(location.href);
 const returningFromEmail = returnUrl.searchParams.get("account") === "1";
+function emailRecoveryToken(url){
+  if(!isSignInWithEmailLink(auth,url.href))return null;
+  try{
+    const continuation=new URL(ActionCodeURL.parseLink(url.href)?.continueUrl||url.href,url);
+    const token=continuation.searchParams.get("recoverAccount");
+    return continuation.origin===location.origin&&/^[a-f0-9]{64}$/.test(token||"")?token:null;
+  }catch(_){return null;}
+}
+const recoveryToken=emailRecoveryToken(returnUrl);
+let recoveryLink=recoveryToken?returnUrl.href:null;
 
 function showMessage(text = "", error = false) {
   message.textContent = text;
@@ -93,6 +110,7 @@ async function run(action) {
   } finally {
     busy = false;
     for (const button of busyButtons) button.disabled = false;
+    deleteSubmit.disabled=deleteForm.elements.confirmation.value!=="DELETE"||!deleteForm.elements.password.value;
   }
 }
 
@@ -101,19 +119,28 @@ function render() {
   const needsVerification = user && !user.emailVerified;
   const creating = mode === "register";
   const resetting = mode === "reset";
+  const recovering=!!recoveryLink;
+  const pending=Boolean(user&&deletionDeadline);
+  const normalAccount=!pending&&!confirmingDeletion&&!recovering;
   const accountTitle = editingProfile ? "Edit profile" : enteringClaimCode ? "Claim a guest score" : "Account";
-  const title = user ? (needsVerification ? "Confirm your email" : accountTitle)
+  const title = recovering?"Restore account":pending?"Account pending deletion":confirmingDeletion?"Delete account"
+    :user ? (needsVerification ? "Confirm your email" : accountTitle)
     : creating ? "Create an account" : resetting ? "Reset password" : "Sign in";
   $("account-title").textContent = title;
-  credentialsForm.hidden = Boolean(user);
-  verifyPanel.hidden = !needsVerification;
-  accountMenuActions.hidden = !user?.emailVerified || editingProfile || enteringClaimCode;
-  profileForm.hidden = !user?.emailVerified || !editingProfile;
-  scoreClaimForm.hidden = !user?.emailVerified || !enteringClaimCode;
+  credentialsForm.hidden = Boolean(user)||recovering;
+  verifyPanel.hidden = !needsVerification||recovering;
+  accountMenuActions.hidden = !normalAccount||!user?.emailVerified || editingProfile || enteringClaimCode;
+  profileForm.hidden = !normalAccount||!user?.emailVerified || !editingProfile;
+  scoreClaimForm.hidden = !normalAccount||!user?.emailVerified || !enteringClaimCode;
+  $("account-deletion-options").hidden=accountMenuActions.hidden||!canDelete||loadingProfile;
+  deleteForm.hidden=!confirmingDeletion||!user?.emailVerified||pending||recovering;
+  $("account-deletion-pending").hidden=!pending||recovering;
+  $("account-deletion-until").textContent=pending?new Date(deletionDeadline).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"";
+  recoveryForm.hidden=!recovering;
   scoreClaimSubmit.disabled = redeemingScore;
   editProfileButton.disabled = loadingProfile;
   $("account-claim-score").disabled = loadingProfile;
-  signOutButton.hidden = !user || editingProfile || enteringClaimCode;
+  signOutButton.hidden = !user || editingProfile || enteringClaimCode || confirmingDeletion || recovering;
   $("account-verify-email").textContent = needsVerification ? user.email : "";
   $("account-password-label").hidden = resetting;
   passwordInput.disabled = resetting;
@@ -123,6 +150,7 @@ function render() {
   $("account-reset").hidden = mode !== "sign-in";
   $("mp-account-status").textContent = profile ? "Playing as " + profile.nickname
     : needsVerification ? "Email confirmation pending"
+    : pending ? "Account pending deletion"
     : user ? "Set a nickname to play with your account" : "Playing as a guest";
   for (const button of openButtons) button.textContent = user ? "Account" : "Sign in";
   updatePublicProfileEdit();
@@ -157,7 +185,8 @@ function setMode(nextMode) {
 }
 
 function openAccount(edit = false) {
-  if (edit && (!auth.currentUser?.emailVerified || loadingProfile)) return;
+  if (edit && (!auth.currentUser?.emailVerified || loadingProfile || deletionDeadline)) return;
+  confirmingDeletion=false;
   editingProfile = edit;
   enteringClaimCode = false;
   showMessage();
@@ -168,7 +197,8 @@ function openAccount(edit = false) {
   }
   render();
   if (!dialog.open) dialog.showModal();
-  if (!auth.currentUser) emailInput.focus();
+  if (recoveryLink) recoveryForm.elements.email.focus();
+  else if (!auth.currentUser) emailInput.focus();
   else if (edit) nicknameInput.focus();
   else if (profile?.profileId) publicProfileLink.focus();
 }
@@ -185,19 +215,27 @@ async function requestProfile(user, changes) {
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not load your profile. Please retry.");
-  return data.profile;
+  return data;
 }
 
 async function loadProfile(user) {
   const version = ++profileVersion;
   loadingProfile = Boolean(user?.emailVerified);
+  deletionDeadline=null;
+  canDelete=false;
   setProfile(null);
   if (!user?.emailVerified) return;
   try {
-    const savedProfile = await requestProfile(user);
+    const saved = await requestProfile(user);
     if (version !== profileVersion) return;
     loadingProfile = false;
-    setProfile(savedProfile);
+    deletionDeadline=saved.deletionDeadline??null;
+    canDelete=saved.canDelete===true;
+    setProfile(saved.profile);
+    if(deletionDeadline&&!recoveryLink){
+      openAccount();
+      return;
+    }
     await continueScoreClaim();
   } catch (error) {
     if (version === profileVersion) showMessage(friendlyError(error), true);
@@ -210,6 +248,7 @@ async function loadProfile(user) {
 }
 
 function openScoreClaim(code = latestGuestScore()) {
+  if(deletionDeadline)return openAccount();
   editingProfile = false;
   enteringClaimCode = true;
   scoreCodeInput.value = code;
@@ -257,7 +296,7 @@ async function redeemGuestScore(code) {
 
 async function continueScoreClaim() {
   const code = pendingScoreClaim();
-  if (!code || !auth.currentUser?.emailVerified || loadingProfile) return false;
+  if (!code || !auth.currentUser?.emailVerified || loadingProfile || deletionDeadline || recoveryLink) return false;
   if (redeemingScore) return true;
   if (!profile) {
     openAccount(true);
@@ -291,7 +330,12 @@ scoreClaimForm.addEventListener("submit", event => {
 });
 window.addEventListener("hashchange", updatePublicProfileEdit);
 publicProfileLink.addEventListener("click", () => dialog.close());
-dialog.addEventListener("close", () => { passwordInput.value = ""; });
+dialog.addEventListener("close", () => {
+  passwordInput.value="";
+  deleteForm.reset();
+  deleteSubmit.disabled=true;
+  $("account-deletion-options").open=false;
+});
 $("account-change-mode").addEventListener("click", () => setMode(mode === "sign-in" ? "register" : "sign-in"));
 $("account-reset").addEventListener("click", () => setMode("reset"));
 
@@ -349,7 +393,7 @@ profileForm.addEventListener("submit", event => {
     const user = auth.currentUser;
     if (!user?.emailVerified) return;
     const version = ++profileVersion;
-    const savedProfile = await requestProfile(user, {
+    const {profile:savedProfile} = await requestProfile(user, {
       nickname: nicknameInput.value,
       favoriteEpisode: favoriteEpisodeInput.value || null,
       shareStats: shareStatsInput.checked
@@ -358,6 +402,79 @@ profileForm.addEventListener("submit", event => {
     setProfile(savedProfile);
     if (!await continueScoreClaim()) dialog.close();
     document.dispatchEvent(new CustomEvent("community:profile-saved", {detail: savedProfile}));
+  });
+});
+
+async function deletionRequest(action,user,details={}){
+  const headers={"Content-Type":"application/json"};
+  if(user)headers.Authorization="Bearer "+await user.getIdToken();
+  const response=await fetch("/api/account-deletion",{method:"POST",headers,cache:"no-store",body:JSON.stringify({action,...details})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||"Could not complete the account request.");
+  return result;
+}
+
+$("account-delete-open").addEventListener("click",()=>{
+  if(!canDelete||!auth.currentUser?.emailVerified||deletionDeadline)return;
+  confirmingDeletion=true;
+  deleteForm.reset();
+  deleteSubmit.disabled=true;
+  showMessage();
+  render();
+  $("account-delete-cancel").focus();
+});
+$("account-delete-cancel").addEventListener("click",()=>{
+  deleteForm.reset();
+  openAccount();
+  $("account-delete-open").focus();
+});
+deleteForm.addEventListener("input",()=>{
+  deleteSubmit.disabled=busy||deleteForm.elements.confirmation.value!=="DELETE"||!deleteForm.elements.password.value;
+});
+deleteForm.addEventListener("submit",event=>{
+  event.preventDefault();
+  run(async()=>{
+    const user=auth.currentUser;
+    if(!confirmingDeletion||!canDelete||!user?.emailVerified||deleteForm.elements.confirmation.value!=="DELETE")return;
+    deleteSubmit.disabled=true;
+    const password=deleteForm.elements.password.value;
+    deleteForm.elements.password.value="";
+    await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,password));
+    await user.getIdToken(true);
+    if(auth.currentUser!==user)return;
+    const {deadline}=await deletionRequest("request",user,{confirmation:"DELETE"});
+    deletionDeadline=deadline;
+    confirmingDeletion=false;
+    deleteForm.reset();
+    setProfile(null);
+    showMessage("Deletion scheduled. Check your email for the recovery link.");
+  });
+});
+$("account-recovery-send").addEventListener("click",()=>run(async()=>{
+  if(!deletionDeadline||!auth.currentUser?.emailVerified)return;
+  await deletionRequest("resend",auth.currentUser);
+  showMessage("A new recovery link is on its way to your email.");
+}));
+$("account-recovery-cancel").addEventListener("click",()=>{
+  recoveryLink=null;
+  recoveryUser=null;
+  openAccount();
+});
+recoveryForm.addEventListener("submit",event=>{
+  event.preventDefault();
+  run(async()=>{
+    if(!recoveryLink)return;
+    await deletionRequest("check",null,{token:recoveryToken});
+    const email=recoveryForm.elements.email.value.trim();
+    if(!recoveryUser||recoveryUser!==auth.currentUser)
+      recoveryUser=(await signInWithEmailLink(auth,email,recoveryLink)).user;
+    await deletionRequest("restore",recoveryUser,{token:recoveryToken});
+    const user=recoveryUser;
+    recoveryLink=null;
+    recoveryUser=null;
+    recoveryForm.reset();
+    await loadProfile(user);
+    showMessage("Your account and public profile are restored.");
   });
 });
 
@@ -392,7 +509,7 @@ window.COMMUNITY_ACCOUNT = {
   async playStatsToken(profileId) {
     await auth.authStateReady();
     const user = auth.currentUser;
-    if (!user?.emailVerified || (profileId && profile?.profileId !== profileId)) return null;
+    if (!user?.emailVerified || deletionDeadline || (profileId && profile?.profileId !== profileId)) return null;
     const token = await user.getIdToken();
     return auth.currentUser === user ? token : null;
   },
@@ -404,12 +521,17 @@ window.COMMUNITY_ACCOUNT = {
     await auth.authStateReady();
     const user = auth.currentUser;
     if (!user) return null;
+    if (deletionDeadline) throw new Error("Restore your account before saving a score.");
     if (!user.emailVerified) throw new Error("Confirm your email in Account, then retry saving your score.");
     return user.getIdToken();
   }
 };
 
-if (returningFromEmail) {
+if(recoveryLink){
+  for(const key of ["apiKey","oobCode","mode","continueUrl","lang","recoverAccount"])returnUrl.searchParams.delete(key);
+  history.replaceState(history.state,"",returnUrl);
+  auth.authStateReady().then(()=>openAccount());
+}else if (returningFromEmail) {
   returnUrl.searchParams.delete("account");
   history.replaceState(history.state, "", returnUrl);
   auth.authStateReady().then(() => {

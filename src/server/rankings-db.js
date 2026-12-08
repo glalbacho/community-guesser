@@ -1,7 +1,8 @@
-import {AccountError, readProfile, verifiedAccountId} from "./accounts.js";
+import {AccountError, readProfile, requireActiveAccount, setupProfiles, verifiedAccountId} from "./accounts.js";
 import {addTextColumn, oncePerDatabase} from "./schema.js";
 
 export const setupLeaderboard = oncePerDatabase(async db => {
+  await setupProfiles(db);
   await db.prepare("CREATE TABLE IF NOT EXISTS cg_leaderboard (id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, name TEXT NOT NULL, score INTEGER NOT NULL, created_at INTEGER NOT NULL, profile_id TEXT)").run();
   await addTextColumn(db, "cg_leaderboard", "profile_id");
   await db.prepare("CREATE INDEX IF NOT EXISTS cg_leaderboard_rank ON cg_leaderboard(mode,score DESC,created_at ASC,id ASC)").run();
@@ -19,7 +20,7 @@ export const setupFinishers = oncePerDatabase(async db => {
 
 export async function rankingIdentity(db, request, guestName) {
   if (request.headers.has("Authorization")) {
-    const accountId = await verifiedAccountId(request);
+    const accountId = await requireActiveAccount(db,await verifiedAccountId(request));
     const profile = await readProfile(db, accountId);
     if (!profile) throw new AccountError("Save your profile nickname in Account, then retry.", 409);
     return {name: profile.nickname, profileId: profile.profileId};

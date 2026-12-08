@@ -20,6 +20,7 @@ function createDb() {
           throw new Error("Unhandled first: "+sql);
         },
         async all(){
+          if(sql==="PRAGMA table_info(cg_profiles)")return {results:["public_id","favorite_episode","share_stats"].map(name=>({name}))};
           if(sql.startsWith("PRAGMA table_info"))return {results:[{name:"profile_id"}]};
           if(sql.includes("FROM cg_leaderboard")){
             const rows=scores.filter(x=>sql.includes("WHERE mode=?")?x.mode===this.values[0]:true)

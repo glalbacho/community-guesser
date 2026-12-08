@@ -5,8 +5,11 @@ import {rateLimit} from "../../src/server/rate-limit.js";
 import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupFinishers} from "../../src/server/rankings-db.js";
 import {existingRankingClaim, ONE110_MODE as MODE, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
+import {visibleProfile} from "../../src/server/deletion-state.js";
 
 const PAGE_SIZE=50;
+const visibleEntry=visibleProfile("cg_one110_finishers.profile_id");
+const visibleCount="SELECT COUNT(*) AS total FROM cg_one110_finishers WHERE "+visibleEntry;
 
 function isWinner(row){
   if(!row||row.mode!==MODE||row.state?.config?.challenge!=="one110")return false;
@@ -31,11 +34,11 @@ export async function onRequest({request,env}){
       if(raw!==null&&(!/^[1-9]\d{0,14}$/.test(raw)||!Number.isSafeInteger(Number(raw))))
         return json({error:"Invalid page cursor."},400);
       const before=raw===null?0:Number(raw);
-      const rows=await env.DB.prepare("SELECT id,name,created_at,profile_id FROM cg_one110_finishers WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+      const rows=await env.DB.prepare("SELECT id,name,created_at,profile_id FROM cg_one110_finishers WHERE (?=0 OR id<?) AND "+visibleEntry+" ORDER BY id DESC LIMIT ?")
         .bind(before,before,PAGE_SIZE+1).all();
       const list=rows.results||[];
       const page=list.slice(0,PAGE_SIZE);
-      const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM cg_one110_finishers").first();
+      const total=await env.DB.prepare(visibleCount).first();
       const sessionId=q.get("session");
       const session=sessionId?await load(env.DB,sessionId):null;
       return json({entries:page.map(row=>({name:row.name,created_at:row.created_at,...profileLink(row)})),
@@ -58,14 +61,14 @@ export async function onRequest({request,env}){
     const {statements,receipt}=await prepareRankingClaim(env.DB,hash,session.id,MODE,session.state.score,createdAt);
     const [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO cg_one110_finishers (session_id,name,created_at,profile_id)
-        SELECT ?,?,?,? FROM cg_sessions WHERE id=? AND version=? AND submitted=0`)
-        .bind(session.id,name,createdAt,profileId,session.id,session.version),
+        SELECT ?,?,?,? FROM cg_sessions WHERE id=? AND version=? AND submitted=0 AND (? IS NULL OR `+visibleProfile("?")+")")
+        .bind(session.id,name,createdAt,profileId,session.id,session.version,profileId,profileId),
       env.DB.prepare("UPDATE cg_sessions SET submitted=1 WHERE id=? AND version=? AND submitted=0 AND changes()=1")
         .bind(session.id,session.version),
       ...statements
     ]);
     if(inserted.meta?.changes!==1)return await submitted();
-    const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM cg_one110_finishers").first();
+    const total=await env.DB.prepare(visibleCount).first();
     return json({accepted:true,submitted:true,name,total:total?.total||0,...receipt},201);
   }catch(error){
     if(error instanceof AccountError)return json({error:error.message},error.status);

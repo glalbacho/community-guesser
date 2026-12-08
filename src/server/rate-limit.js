@@ -35,7 +35,7 @@ async function reserve(db,key,expiresAt,maxRequests,amount){
   return meta.changes>0;
 }
 
-async function rateLimitIdentity(db,category,identity,maxRequests,windowSeconds,pollDatabase) {
+export async function rateLimitIdentity(db,category,identity,maxRequests,windowSeconds,pollDatabase) {
   const started=Math.floor(Date.now()/(windowSeconds*1000));
   const input=new TextEncoder().encode(category+"|"+identity+"|"+started);
   const digest=await crypto.subtle.digest("SHA-256",input);

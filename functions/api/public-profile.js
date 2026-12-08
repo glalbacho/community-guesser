@@ -6,6 +6,7 @@ import {readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 import {readSpeedProfile} from "../../src/server/speed-ratings.js";
 import {readProfileBadges} from "../../src/server/profile-badges.js";
+import {visibleAccount} from "../../src/server/deletion-state.js";
 
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
@@ -17,7 +18,7 @@ export async function onRequest({request, env}) {
     if (limit) return limit;
     await setupProfiles(env.DB);
     const profile = await env.DB.prepare(`SELECT account_id,nickname,favorite_episode,share_stats
-      FROM cg_profiles WHERE public_id=?`).bind(id).first();
+      FROM cg_profiles WHERE public_id=? AND `+visibleAccount("cg_profiles.account_id")).bind(id).first();
     if (!profile) return json({error: "Profile not found."}, 404);
     await setupFinishers(env.DB);
     const records = await env.DB.prepare(`SELECT mode, MAX(score) AS score FROM cg_leaderboard

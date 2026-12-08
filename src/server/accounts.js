@@ -2,6 +2,7 @@ import {createRemoteJWKSet, errors, jwtVerify} from "jose";
 import {firebaseConfig} from "../../js/firebase-project.js";
 import {MAX_NICKNAME_LENGTH, normalizeNickname} from "./nicknames.js";
 import {addTextColumn, oncePerDatabase} from "./schema.js";
+import {accountRecentlyDeleted, deletionHash, deletionStatus, setupDeletion, visibleAccount} from "./deletion-state.js";
 
 const issuer = "https://securetoken.google.com/" + firebaseConfig.projectId;
 const keys = createRemoteJWKSet(new URL(
@@ -15,7 +16,7 @@ export class AccountError extends Error {
   }
 }
 
-export async function verifiedAccountId(request) {
+export async function verifiedAccount(request) {
   const authorization = request.headers.get("Authorization");
   const token = authorization?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i)?.[1];
   if (!token || token.length > 4096) throw new AccountError("Sign in to your account first.", 401);
@@ -42,10 +43,21 @@ export async function verifiedAccountId(request) {
     throw new AccountError("Your account session is invalid. Sign in again.", 401);
   }
   if (claims.email_verified !== true) throw new AccountError("Confirm your email address first.", 403);
-  return claims.sub;
+  return {id:claims.sub,email:claims.email,authenticatedAt:claims.auth_time*1000};
+}
+
+export async function verifiedAccountId(request) {
+  return (await verifiedAccount(request)).id;
+}
+
+export async function requireActiveAccount(db,id) {
+  if (await deletionStatus(db,id)) throw new AccountError("This account is scheduled for deletion. Use the recovery email to restore it.",423);
+  if (await accountRecentlyDeleted(db,id)) throw new AccountError("This account was deleted. Sign out to continue.",401);
+  return id;
 }
 
 export const setupProfiles = oncePerDatabase(async db => {
+  await setupDeletion(db);
   await db.prepare(`CREATE TABLE IF NOT EXISTS cg_profiles (
     account_id TEXT PRIMARY KEY NOT NULL,
     nickname TEXT NOT NULL,
@@ -62,7 +74,7 @@ export const isPublicProfileId = value => typeof value === "string" &&
 
 export async function readProfile(db, accountId) {
   await setupProfiles(db);
-  const query = "SELECT nickname,public_id,favorite_episode,share_stats FROM cg_profiles WHERE account_id=?";
+  const query = "SELECT nickname,public_id,favorite_episode,share_stats FROM cg_profiles WHERE account_id=? AND "+visibleAccount("cg_profiles.account_id");
   let profile = await db.prepare(query).bind(accountId).first();
   if (profile && !profile.public_id) {
     await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=? AND public_id IS NULL")
@@ -81,21 +93,25 @@ export async function saveProfile(db, accountId, value, {favoriteEpisode, shareS
     throw new AccountError(`Use a nickname of 1–${MAX_NICKNAME_LENGTH} characters with letters, numbers, spaces or _ . ' -.`, 400);
   }
   await setupProfiles(db);
+  await requireActiveAccount(db,accountId);
   const sharingPreference = shareStats === undefined ? null : shareStats ? "1" : "0";
-  await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,share_stats)
-    VALUES (?,?,?,?,?)
+  const fingerprint=await deletionHash(accountId);
+  const saved=await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,share_stats)
+    SELECT ?,?,?,?,? WHERE `+visibleAccount("?")+`
+      AND NOT EXISTS (SELECT 1 FROM cg_deleted_accounts WHERE fingerprint=? AND expires_at>?)
     ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,
       public_id=COALESCE(cg_profiles.public_id,excluded.public_id),
       favorite_episode=CASE WHEN ? THEN excluded.favorite_episode ELSE cg_profiles.favorite_episode END,
       share_stats=COALESCE(?,cg_profiles.share_stats)`)
     .bind(accountId, nickname, crypto.randomUUID(), favoriteEpisode ?? null,
-      sharingPreference ?? "1", Number(favoriteEpisode !== undefined),
+      sharingPreference ?? "1", accountId, fingerprint, Date.now(), Number(favoriteEpisode !== undefined),
       sharingPreference).run();
+  if (!saved.meta?.changes) await requireActiveAccount(db,accountId);
   return readProfile(db, accountId);
 }
 
 export async function lobbyAccount(db, request) {
-  const id = await verifiedAccountId(request);
+  const id = await requireActiveAccount(db,await verifiedAccountId(request));
   const profile = await readProfile(db, id);
   if (!profile) throw new AccountError("Save your profile nickname before entering a lobby with your account.", 409);
   return {id, nickname: profile.nickname};

@@ -19,6 +19,11 @@
 #account-message.account-error{color:#ffb6b6}
 .account-privacy{margin:16px 0 0;color:#c2ccdd;font-size:13px}
 .account-privacy summary{font-size:13px}
+.account-deletion{margin-top:16px;border-top:1px solid #45566b;padding-top:12px}
+.account-deletion summary{font-size:13px;color:#d9bdbe;margin-bottom:8px}
+.account-deletion p{font-size:14px;line-height:1.55}
+.account-danger{background:#823b44;border-color:#ad6371;color:#fff}
+.account-danger:disabled{opacity:.5}
 .account-menu-actions{display:grid;gap:8px;margin-bottom:12px}
 .account-menu-actions .mp-button{text-align:left;text-decoration:none}
 .account-menu-actions a{display:flex;align-items:center}

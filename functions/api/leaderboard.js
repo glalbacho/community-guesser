@@ -4,13 +4,15 @@ import { load, setup as setupGame, json } from "../../src/server/engine.js";
 import {AccountError} from "../../src/server/accounts.js";
 import {profileLink, rankingIdentity, setupLeaderboard} from "../../src/server/rankings-db.js";
 import {existingRankingClaim, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
+import {visibleProfile} from "../../src/server/deletion-state.js";
 
 const allowedMode=mode=>typeof mode==="string"&&(
   /^classic:(easy|normal|hard|impossible)$/.test(mode)||
   /^challenge:(endTags|endTagPairs|episodeGroups|four|timeline|episodeTimeline|progressive)$/.test(mode)
 );
+const visibleEntry=visibleProfile("cg_leaderboard.profile_id");
 async function getBoard(db,mode){
-  const rows=await db.prepare("SELECT id,name,score,profile_id FROM cg_leaderboard WHERE mode=? ORDER BY score DESC,created_at ASC,id ASC LIMIT 3").bind(mode).all();
+  const rows=await db.prepare("SELECT id,name,score,profile_id FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+" ORDER BY score DESC,created_at ASC,id ASC LIMIT 3").bind(mode).all();
   return rows.results||[];
 }
 const publicRow=row=>({name:row.name,score:row.score,...profileLink(row)});
@@ -27,7 +29,7 @@ export async function onRequest({request,env}){
       const q=new URL(request.url).searchParams;
       if(q.get("catalog")==="1"){
         const rows=await env.DB.prepare(
-          "SELECT mode,name,score,profile_id FROM cg_leaderboard ORDER BY mode ASC,score DESC,created_at ASC,id ASC LIMIT 1500"
+          "SELECT mode,name,score,profile_id FROM cg_leaderboard WHERE "+visibleEntry+" ORDER BY mode ASC,score DESC,created_at ASC,id ASC LIMIT 1500"
         ).all();
         const grouped=new Map();
         for(const e of rows.results||[]){
@@ -66,12 +68,14 @@ export async function onRequest({request,env}){
     const [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO cg_leaderboard (mode,name,score,created_at,profile_id)
         SELECT ?,?,?,?,? FROM cg_sessions WHERE id=? AND version=? AND submitted=0
-        AND (SELECT COUNT(*) FROM cg_leaderboard WHERE mode=? AND score>=?)<3`)
-        .bind(input.mode,name,score,createdAt,profileId,session.id,session.version,input.mode,score),
+        AND (? IS NULL OR `+visibleProfile("?")+`)
+        AND (SELECT COUNT(*) FROM cg_leaderboard WHERE mode=? AND score>=? AND `+visibleEntry+`)<3`)
+        .bind(input.mode,name,score,createdAt,profileId,session.id,session.version,profileId,profileId,input.mode,score),
       env.DB.prepare("UPDATE cg_sessions SET submitted=1 WHERE id=? AND version=? AND submitted=0 AND changes()=1")
         .bind(session.id,session.version),
       ...statements,
-      env.DB.prepare("DELETE FROM cg_leaderboard WHERE mode=? AND id NOT IN (SELECT id FROM cg_leaderboard WHERE mode=? ORDER BY score DESC,created_at ASC,id ASC LIMIT 3)")
+      env.DB.prepare("DELETE FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+
+        " AND id NOT IN (SELECT id FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+" ORDER BY score DESC,created_at ASC,id ASC LIMIT 3)")
         .bind(input.mode,input.mode)
     ]);
     const after=await getBoard(env.DB,input.mode);

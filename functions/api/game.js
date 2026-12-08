@@ -1,6 +1,6 @@
 import {rateLimit,rateLimitSession} from "../../src/server/rate-limit.js";
 import {action, json, setup} from "../../src/server/engine.js";
-import {AccountError, verifiedAccountId} from "../../src/server/accounts.js";
+import {AccountError, requireActiveAccount, verifiedAccountId} from "../../src/server/accounts.js";
 
 export async function onRequest({request,env}) {
   if(!env.DB)return json({error:"Cloudflare D1 is not configured. Bind DB in Pages settings."},503);
@@ -24,8 +24,10 @@ export async function onRequest({request,env}) {
       try{accountId=await verifiedAccountId(request);}
       catch(error){if(!(error instanceof AccountError))throw error;}
     }
+    if(accountId)await requireActiveAccount(env.DB,accountId);
     return await action(env.DB,payload,accountId);
   } catch(error) {
+    if(error instanceof AccountError)return json({error:error.message},error.status);
     if(error instanceof SyntaxError)return json({error:"Invalid JSON."},400);
     console.error("Game API failed",error);
     return json({error:"Game service temporarily unavailable."},503);

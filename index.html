@@ -700,6 +700,32 @@
       <label class="account-stat-sharing"><input type="checkbox" name="shareStats" checked> Show solo guess stats and my nemesis episode on my public profile</label>
       <button class="primary-action" type="submit">Save profile</button>
     </form>
+    <details id="account-deletion-options" class="account-deletion" hidden>
+      <summary>Account deletion</summary>
+      <button id="account-delete-open" type="button" class="mp-button secondary">Delete account…</button>
+    </details>
+    <form id="account-delete-confirm" class="account-deletion" hidden>
+      <p><strong>Are you sure you want to delete your account?</strong></p>
+      <p>Your public profile will be hidden immediately. You can restore it from an email link within 30 days. After that, your login, profile, scores, badges and Elo are permanently deleted.</p>
+      <label>Enter DELETE to confirm<input name="confirmation" pattern="DELETE" maxlength="6" autocomplete="off" spellcheck="false" required></label>
+      <label>Your password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <div class="account-actions">
+        <button id="account-delete-cancel" class="mp-button secondary" type="button">Keep my account</button>
+        <button id="account-delete-submit" class="mp-button account-danger" type="submit" disabled>Schedule deletion</button>
+      </div>
+    </form>
+    <section id="account-deletion-pending" class="account-deletion" hidden>
+      <p>Your profile is hidden. You can restore the account until <strong id="account-deletion-until"></strong>.</p>
+      <button id="account-recovery-send" type="button" class="mp-button secondary">Send a new recovery email</button>
+    </section>
+    <form id="account-recovery" hidden>
+      <p>Enter the email address that received this link to restore your account.</p>
+      <label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <div class="account-actions">
+        <button id="account-recovery-cancel" type="button" class="mp-button secondary">Cancel</button>
+        <button id="account-recovery-submit" type="submit" class="primary-action">Restore account</button>
+      </div>
+    </form>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">

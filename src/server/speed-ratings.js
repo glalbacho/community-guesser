@@ -1,4 +1,5 @@
 import {oncePerDatabase} from "./schema.js";
+import {visibleAccount} from "./deletion-state.js";
 
 const initialRating = 1500;
 const kFactor = 32;
@@ -107,7 +108,7 @@ export async function readSpeedProfile(db,accountId) {
   const {results:opponents} = await db.prepare(`SELECT r.sequence,COALESCE(p.nickname,r.nickname) AS nickname,
     p.public_id AS profileId,r.place,r.score,r.forfeited FROM cg_speed_results r
     LEFT JOIN cg_profiles p ON p.account_id=r.account_id
-    WHERE r.sequence IN (SELECT value FROM json_each(?)) AND r.account_id<>?
+    WHERE r.sequence IN (SELECT value FROM json_each(?)) AND r.account_id<>? AND `+visibleAccount("r.account_id")+`
     ORDER BY r.sequence,r.place,r.nickname`)
     .bind(JSON.stringify(matches.map(match=>match.sequence)),accountId).all();
   return {...rating, provisional:rating.games<provisionalGames,

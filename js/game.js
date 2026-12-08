@@ -1447,9 +1447,9 @@
       const placement=document.createElement("strong"),change=document.createElement("strong"),date=document.createElement("time");
       const tied=match.opponents.some(opponent=>opponent.place===match.place);
       const delta=Math.round(match.rating)-Math.round(match.before);
-      const duel=match.players===2;
+      const duel=match.players===2&&match.opponents.length===1;
       const outcome=duel?(tied?"Draw":match.place===1?"Win":"Loss"):(tied?"Tied ":"")+match.place+" of "+match.players;
-      placement.textContent=outcome+(duel?" · "+match.score+"–"+match.opponents[0].score:" · "+match.score+" pts")+
+      placement.textContent=outcome+(duel&&match.opponents[0]?" · "+match.score+"–"+match.opponents[0].score:" · "+match.score+" pts")+
         (match.forfeited?" · Forfeit":"");
       change.textContent=(delta>0?"+":"")+delta+" Elo";
       change.className=delta>0?"speed-rating-gain":delta<0?"speed-rating-loss":"";
@@ -1460,6 +1460,9 @@
         if(index)opponents.append(", ");
         opponents.append(profileName(opponent));
       });
+      const hiddenOpponents=match.players-1-match.opponents.length;
+      if(hiddenOpponents>0)opponents.append((match.opponents.length?", ":"")+
+        (hiddenOpponents===1?"Unavailable player":hiddenOpponents+" unavailable players"));
       details.append(placement,opponents,date);
       row.append(details,change);list.appendChild(row);
     }
