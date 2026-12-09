@@ -1,6 +1,6 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
 import {recordProfileAttempts, setupProfileStats, soloStatMode} from "./profile-stats.js";
-import {recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
+import {prepareDailyCompletion, recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
 import {prepareGameHighScore} from "./personal-high-scores.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
@@ -217,8 +217,12 @@ export async function persist(db,row,profileGuess,badgeAward,saveHighScore=false
     statements.push(recordProfileBadges(db,badgeAward.accountId,badgeAward.badges,true));
   }
   if(saveHighScore)statements.push(await prepareGameHighScore(db,row));
-  const changed=statements.length===1?await update.run():(await db.batch(statements))[0];
-  if(changed.meta?.changes!==1)return false;
+  const dailyCompletion=profileGuess&&row.state.finished
+    ?await prepareDailyCompletion(db,profileGuess.accountId,row.state.config.challenge,row.state.date):[];
+  statements.push(...dailyCompletion);
+  const results=statements.length===1?[await update.run()]:await db.batch(statements);
+  if(results[0].meta?.changes!==1)return false;
+  row.dailyBadgeUnlocked=dailyCompletion.length>0&&results.at(-1).meta?.changes===1;
   row.version++;
   return true;
 }
@@ -459,6 +463,7 @@ export async function action(db,payload,accountId=null) {
     const profileGuess=accountId?{accountId,mode:soloStatMode(c),episode:s.current.episode,correct}:null;
     if(!await persist(db,row,profileGuess))return json({error:"Please retry."},409);
     return json({...publicState(s),correct,hints,
+      ...(row.dailyBadgeUnlocked?{dailyBadgeUnlocked:true}:{}),
       ...(s.finished?{answer:s.current.episode}:{})});
   }
   let correct=false,guess=payload.guess;
@@ -504,6 +509,7 @@ export async function action(db,payload,accountId=null) {
   if(!await persist(db,row,profileGuess,badges.length?{accountId,badges}:null,saveHighScore))
     return json({error:"Please retry."},409);
   return json({...publicState(s),correct,answer:completedEpisode,autoAdvanced,
+    ...(row.dailyBadgeUnlocked?{dailyBadgeUnlocked:true}:{}),
     ...(saveHighScore?{accountScore:s.score}:{}),
     ...(s.current.timeline?{timelineSolution:timelineSolution(s)}:{})});
 }

@@ -225,6 +225,7 @@
         <p id="daily-result-description">Five different episodes. One guess each. Here's how you did.</p>
         <div id="daily-result-score" class="daily-result-score"></div>
         <div id="daily-result-date" class="daily-result-date"></div>
+        <p id="daily-badge-unlock" class="daily-badge-unlock" hidden>🏅 Badge unlocked · Seize the Day!</p>
         <div class="daily-rounds-title">Your five rounds</div>
         <ol id="daily-result-rounds" class="daily-result-rounds"></ol>
         <p class="daily-result-invite">Challenge your friends with the same five screenshots — no episode spoilers.</p>
@@ -243,6 +244,7 @@
         <h2 id="communityle-result-title">Today's result</h2>
         <p id="communityle-result-description">Share your result without giving away the episode.</p>
         <div id="communityle-result-score" class="communityle-result-score"></div>
+        <p id="communityle-badge-unlock" class="daily-badge-unlock" hidden>🏅 Badge unlocked · Now there’s a player who knows how to keep a streak!</p>
         <div id="communityle-result-grid" class="communityle-result-grid" aria-label="Guess results"></div>
         <p class="communityle-result-invite">Think you know the episode? Try today's Communityle.</p>
         <div class="communityle-result-actions">
@@ -574,6 +576,8 @@
             <li class="public-profile-badge public-profile-halfway" id="public-profile-halfway" title="Reach 55 correct guesses in One Life, 110" hidden><span aria-hidden="true">◐</span> Halfway Through</li>
             <li class="public-profile-badge public-profile-streets-ahead" id="public-profile-streets-ahead" title="Get 50 correct rounds in a row in a solo game" hidden><span aria-hidden="true">↗</span> Streets Ahead</li>
             <li class="public-profile-badge public-profile-streets-behind" id="public-profile-streets-behind" title="Make at least 4,000 solo episode guesses before earning Streets Ahead" hidden><span aria-hidden="true">↘</span> Streets Behind</li>
+            <li class="public-profile-badge" id="public-profile-seize-the-day" title="Complete the Daily Challenge 365 days in a row" hidden><span aria-hidden="true">☀</span> Seize the Day!</li>
+            <li class="public-profile-badge" id="public-profile-communityle-streak" title="Complete Communityle 365 days in a row" hidden><span aria-hidden="true">🎬</span> Now there’s a player who knows how to keep a streak!</li>
           </ul>
           <div class="public-profile-episodes" id="public-profile-episodes" hidden>
             <section class="public-profile-episode" id="public-profile-favorite" aria-labelledby="public-profile-favorite-label" hidden>
@@ -783,7 +787,7 @@
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, private solo high scores, guess totals by mode and episode, submission totals by mode, badges and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records, badges and ranked Speed results are public. Other players can see your stats by mode and episode and your nemesis episode when you turn on sharing.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, private solo high scores, guess totals by mode and episode, submission totals by mode, daily challenge completion dates, badges and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records, badges and ranked Speed results are public. Other players can see your stats by mode and episode and your nemesis episode when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

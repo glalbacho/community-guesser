@@ -26,6 +26,23 @@ test("Daily labels do not show Berlin or a reset hour",()=>{
   assert.match(engine,/timeZone:"Europe\/Berlin"/);
 });
 
+test("Daily guesses send the account token even when the game has no personal high score",async()=>{
+  const source=game.slice(game.indexOf("  async function requestGame("),game.indexOf("  async function playStatsToken("));
+  const requestFor=new Function("fetch","playStatsToken","accountHighScores","highScoreAccountVersion",
+    "sessionId","showsHighScore",source+"return requestGame;");
+  const requests=[];
+  const fetch=async (url,options)=>{
+    requests.push({url,...options});
+    return {ok:true,json:async()=>({})};
+  };
+  const signedIn=requestFor(fetch,async()=>"account-token",true,0,"daily-session",()=>false);
+  const guest=requestFor(fetch,async()=>null,false,0,"guest-session",()=>false);
+  await signedIn("guess",{guess:"S01E01"});
+  await guest("guess",{guess:"S01E01"});
+  assert.equal(requests[0].headers.Authorization,"Bearer account-token");
+  assert.equal(requests[1].headers.Authorization,undefined);
+});
+
 test("Hall of Fame no longer shows minimum point or mode-count captions",()=>{
   assert.doesNotMatch(game,/Minimum 1 point|rankings with scores/);
   assert.match(game,/caption\.textContent="Website Top 3";/);

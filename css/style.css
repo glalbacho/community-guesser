@@ -386,6 +386,7 @@ button,select,input{font-family:inherit}
 #daily-result-description{font-size:13px;line-height:1.5;color:#c1d0e5;margin:4px auto 12px;max-width:330px}
 .daily-result-score{font-size:clamp(32px,7vw,43px);line-height:1.2;font-weight:850;color:#fae1a2;margin:8px auto 3px;font-variant-numeric:tabular-nums}
 .daily-result-date{font-size:12px;color:#c5d3e7;margin:0 0 18px}
+.daily-badge-unlock{margin:8px 0 14px;padding:8px 12px;border:1px solid #9a8151;border-radius:10px;background:#3d3428;color:#ffe1a0;font-size:13px;font-weight:700}
 .daily-rounds-title{font-size:11px;text-transform:uppercase;letter-spacing:.11em;font-weight:800;color:#a5bddf;margin:3px 0 8px}
 .daily-result-rounds{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:7px}
 .daily-result-rounds li{border:1px solid #50647e;background:#26374b;border-radius:10px;padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:650}

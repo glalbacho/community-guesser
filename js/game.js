@@ -25,6 +25,7 @@
   const dailyResultDate=$("daily-result-date"),dailyResultRounds=$("daily-result-rounds");
   const dailyResultStatus=$("daily-result-status"),dailyResultShare=$("daily-result-share");
   const dailyResultCopy=$("daily-result-copy");
+  const dailyBadgeUnlock=$("daily-badge-unlock"),communityleBadgeUnlock=$("communityle-badge-unlock");
   let dailyResultPreviousFocus=null;
   const communityleResultModal = $("communityle-result-modal");
   const communityleShowResult = $("communityle-show-result");
@@ -335,7 +336,7 @@
   async function requestGame(action, details={}) {
     const body=JSON.stringify({action,session:sessionId,...details});
     const headers={"content-type":"application/json"};
-    if(action==="highScore"||action==="guess"&&showsHighScore()){
+    if(action==="highScore"||action==="guess"){
       const accountVersion=highScoreAccountVersion;
       const token=await playStatsToken();
       if(accountVersion!==highScoreAccountVersion)throw new Error("Your account changed. Please retry.");
@@ -1516,6 +1517,8 @@
     $("public-profile-halfway").hidden=!data.badges?.halfwayThrough;
     $("public-profile-streets-ahead").hidden=!data.badges?.streetsAhead;
     $("public-profile-streets-behind").hidden=!data.badges?.streetsBehind;
+    $("public-profile-seize-the-day").hidden=!data.badges?.seizeTheDay;
+    $("public-profile-communityle-streak").hidden=!data.badges?.communityleStreak;
     $("profile-speed-challenge").hidden=data.owner;
 
     const {stats}=data;
@@ -2216,6 +2219,8 @@
     closeMemePicker();cancelStandaloneMemeDrag();
     closeCommunityleResult();
     closeDailyResult();
+    dailyBadgeUnlock.hidden=true;
+    communityleBadgeUnlock.hidden=true;
     communityleShowResult.hidden=true;
     dailyResultAction.hidden=true;
     timelineRevealed=false;
@@ -3173,7 +3178,11 @@
         if(result.finished)communityleSolution.id=result.answer;
         renderCommunityle();
         input.value="";selected=null;closeSuggestions();
-        if(result.finished){finishCommunityle();return;}
+        if(result.finished){
+          communityleBadgeUnlock.hidden=!result.dailyBadgeUnlocked;
+          finishCommunityle();
+          return;
+        }
         displayFrame();
         const hints=communityleHint(value);
         const summary=(hints[0]==="correct"?"Season correct. ":
@@ -3190,7 +3199,11 @@
         dailyPlan=(result.history||[]).map(h=>({id:h.id,url:h.url}));
         dailyAnswers=(result.history||[]).map(h=>h.correct);
         dailyGuesses=(result.history||[]).map(h=>h.guess);
-        if(result.finished){finishDaily();return;}
+        if(result.finished){
+          dailyBadgeUnlock.hidden=!result.dailyBadgeUnlocked;
+          finishDaily();
+          return;
+        }
         if(!result.correct)pauseAfterWrongAnswer(
           "Wrong! Correct answer: "+label(byId[result.answer])+".");
         else{

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "./helpers/d1-sqlite.js";
 import {saveProfile} from "../src/server/accounts.js";
-import {action, EPISODES, load, setup, start} from "../src/server/engine.js";
+import {action, berlinDate, EPISODES, load, setup, start} from "../src/server/engine.js";
+import {setupProfileBadges} from "../src/server/profile-badges.js";
 import {setupFinishers} from "../src/server/rankings-db.js";
 import {readClaimedScores} from "../src/server/ranking-claims.js";
 import {onRequest} from "../functions/api/public-profile.js";
@@ -22,6 +23,71 @@ async function answer(db,session,accountId,correct=true) {
   assert.equal(response.status,200);
   return response.json();
 }
+
+async function seedDailyHistory(db,accountId,mode,firstOffset) {
+  await setupProfileBadges(db);
+  await db.prepare(`WITH RECURSIVE offsets(n) AS (
+    SELECT ? UNION ALL SELECT n+1 FROM offsets WHERE n<?+363
+  )
+  INSERT INTO cg_profile_daily_completions(account_id,mode,day)
+  SELECT ?,?,date(?,'-' || n || ' days') FROM offsets`)
+    .bind(firstOffset,firstOffset,accountId,mode,berlinDate()).run();
+}
+
+async function finishDailyWithNoPoints(db,accountId) {
+  const {session}=await start(db,{challenge:"daily"});
+  for(let i=0;i<4;i++){
+    assert.equal((await answer(db,session,accountId,false)).finished,false);
+    assert.equal((await action(db,{action:"next",session})).status,200);
+  }
+  return answer(db,session,accountId,false);
+}
+
+test("Both daily streak badges unlock separately on the 365th completed day, including losses",async()=>{
+  const db=database();
+  await setup(db);
+  const accountId="daily-player";
+  const {profileId}=await saveProfile(db,accountId,"Daily Player");
+  await seedDailyHistory(db,accountId,"daily",1);
+  await seedDailyHistory(db,accountId,"communityle",1);
+  const daily=await finishDailyWithNoPoints(db,accountId);
+  assert.equal(daily.finished,true);
+  assert.equal(daily.score,0);
+  assert.equal(daily.dailyBadgeUnlocked,true);
+  assert.equal((await view(db,profileId)).badges.seizeTheDay,true);
+  assert.equal((await view(db,profileId)).badges.communityleStreak,undefined);
+
+  const {session}=await start(db,{challenge:"communityle"});
+  const {state}=await load(db,session);
+  const guesses=EPISODES.filter(id=>id!==state.current.episode).slice(0,6);
+  for(const guess of guesses.slice(0,5)){
+    const response=await action(db,{action:"guess",session,guess},accountId);
+    assert.equal((await response.json()).dailyBadgeUnlocked,undefined);
+  }
+  const request={action:"guess",session,guess:guesses.at(-1)};
+  const responses=await Promise.all([action(db,request,accountId),action(db,request,accountId)]);
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  const result=await responses.find(response=>response.ok).json();
+  assert.equal(result.finished,true);
+  assert.equal(result.score,0);
+  assert.equal(result.dailyBadgeUnlocked,true);
+  assert.equal((await view(db,profileId)).badges.communityleStreak,true);
+  assert.equal((await finishDailyWithNoPoints(db,accountId)).dailyBadgeUnlocked,undefined);
+});
+
+test("A missed day and repeated finishes cannot fill a daily streak gap",async()=>{
+  const db=database();
+  await setup(db);
+  const accountId="missed-day";
+  const {profileId}=await saveProfile(db,accountId,"Missed Day");
+  await seedDailyHistory(db,accountId,"daily",2);
+  assert.equal((await finishDailyWithNoPoints(db,null)).dailyBadgeUnlocked,undefined);
+  for(let i=0;i<2;i++)
+    assert.equal((await finishDailyWithNoPoints(db,accountId)).dailyBadgeUnlocked,undefined);
+  const count=await db.prepare("SELECT COUNT(*) AS days FROM cg_profile_daily_completions WHERE mode='daily'").first();
+  assert.equal(count.days,365);
+  assert.equal((await view(db,profileId)).badges.seizeTheDay,undefined);
+});
 
 test("A signed-in One Life run awards the 50 and 55 milestones immediately and permanently",async()=>{
   const db=database();

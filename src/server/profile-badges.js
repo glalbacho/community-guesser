@@ -3,6 +3,11 @@ import {readSoloGuessCount} from "./profile-stats.js";
 
 const HALFWAY = "halfway-through";
 const STREETS_AHEAD = "streets-ahead";
+const DAILY_STREAK_BADGES = new Map([
+  ["daily","seize-the-day"],
+  ["communityle","communityle-streak"]
+]);
+const DAILY_STREAK_DAYS = 365;
 const HALFWAY_GUESSES = 55;
 const STREETS_AHEAD_GUESSES = 50;
 const STREETS_BEHIND_GUESSES = 4000;
@@ -18,12 +23,44 @@ const PROGRESSIVE_STREAK_SCORE = 5 * (STREETS_AHEAD_GUESSES - 1) + 1;
 const VAUGHNLENTIN_PROFILE = "938dc1d6-edd3-4627-887a-4262a7a5d3c2";
 
 export const setupProfileBadges = oncePerDatabase(async db => {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS cg_profile_badges (
-    account_id TEXT NOT NULL,
-    badge TEXT NOT NULL,
-    PRIMARY KEY (account_id,badge)
-  ) WITHOUT ROWID`).run();
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS cg_profile_badges (
+      account_id TEXT NOT NULL,
+      badge TEXT NOT NULL,
+      PRIMARY KEY (account_id,badge)
+    ) WITHOUT ROWID`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cg_profile_daily_completions (
+      account_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      day TEXT NOT NULL,
+      PRIMARY KEY (account_id,mode,day)
+    ) WITHOUT ROWID`)
+  ]);
 });
+
+export async function prepareDailyCompletion(db,accountId,mode,day) {
+  const badge=DAILY_STREAK_BADGES.get(mode);
+  if (!badge) return [];
+  await setupProfileBadges(db);
+  const daysBefore=`-${DAILY_STREAK_DAYS-1} days`,daysAfter=`+${DAILY_STREAK_DAYS-1} days`;
+  // Consecutive calendar dates share the same day number minus their row number.
+  // Check either side of the new date so completions can commit out of order across the daily reset.
+  return [
+    db.prepare(`INSERT OR IGNORE INTO cg_profile_daily_completions(account_id,mode,day)
+      SELECT ?,?,? WHERE changes()=1 AND NOT EXISTS (
+        SELECT 1 FROM cg_profile_badges WHERE account_id=? AND badge=?
+      )`).bind(accountId,mode,day,accountId,badge),
+    db.prepare(`WITH dates AS (
+      SELECT julianday(day)-row_number() OVER (ORDER BY day) AS streak
+      FROM cg_profile_daily_completions
+      WHERE account_id=? AND mode=? AND day BETWEEN date(?,?) AND date(?,?)
+    )
+    INSERT OR IGNORE INTO cg_profile_badges(account_id,badge)
+    SELECT ?,? WHERE changes()=1 AND EXISTS (
+      SELECT 1 FROM dates GROUP BY streak HAVING COUNT(*)>=?
+    )`).bind(accountId,mode,day,daysBefore,day,daysAfter,accountId,badge,DAILY_STREAK_DAYS)
+  ];
+}
 
 export function trackProfileStreak(state,accountId,correct) {
   if (!accountId || !correct) {
@@ -85,5 +122,9 @@ export async function readProfileBadges(db,accountId,{scores,one110}) {
   }
   const streetsAhead=earned.has(STREETS_AHEAD);
   const streetsBehind=!streetsAhead&&guesses>=STREETS_BEHIND_GUESSES;
-  return {halfwayThrough:earned.has(HALFWAY),streetsAhead,streetsBehind};
+  return {
+    halfwayThrough:earned.has(HALFWAY),streetsAhead,streetsBehind,
+    ...(earned.has(DAILY_STREAK_BADGES.get("daily"))?{seizeTheDay:true}:{}),
+    ...(earned.has(DAILY_STREAK_BADGES.get("communityle"))?{communityleStreak:true}:{})
+  };
 }
