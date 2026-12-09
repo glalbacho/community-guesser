@@ -2,7 +2,7 @@ import {AccountError, setupProfiles, verifiedAccountId} from "../../src/server/a
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
-import {readProfileModeStats,readProfileStats} from "../../src/server/profile-stats.js";
+import {readProfileEpisodeStats,readProfileModeStats,readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 import {readSpeedProfile} from "../../src/server/speed-ratings.js";
 import {readProfileBadges} from "../../src/server/profile-badges.js";
@@ -28,8 +28,10 @@ export async function onRequest({request, env}) {
       catch (error) { if (!(error instanceof AccountError)) throw error; }
     }
     const shareStats = profile.share_stats === "1";
-    if (params.get("view")==="stats") {
-      const stats=owner||shareStats ? await readProfileModeStats(env.DB,profile.account_id) : null;
+    const view=params.get("view");
+    if (view==="stats"||view==="episode-stats") {
+      const readStats=view==="episode-stats"?readProfileEpisodeStats:readProfileModeStats;
+      const stats=owner||shareStats ? await readStats(env.DB,profile.account_id) : null;
       return json({nickname:profile.nickname,profileId:id,profileSlug:named.profile_slug,stats,owner,shareStats});
     }
     await setupFinishers(env.DB);

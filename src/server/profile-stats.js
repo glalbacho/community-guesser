@@ -124,3 +124,18 @@ export async function readProfileModeStats(db, accountId) {
   });
   return {solo, multiplayer, legacy};
 }
+
+export async function readProfileEpisodeStats(db, accountId) {
+  await setupProfileStats(db);
+  const {results} = await db.prepare(`SELECT COALESCE(answer_episode,episode) AS episode,
+    mode, correct+missed AS attempts, correct FROM cg_profile_episode_stats
+    WHERE account_id=? AND (answer_episode IS NOT NULL OR mode IS NULL)
+    ORDER BY mode IS NULL, mode`).bind(accountId).all();
+  const episodes = Object.create(null);
+  for (const {episode, mode, attempts, correct} of results) {
+    const label = mode === null ? "Earlier solo guesses" : mode.startsWith("solo:")
+      ? soloModes[mode.slice(5)] : multiplayerModes[mode.slice(6)];
+    if (label) (episodes[episode] ??= []).push({mode, label, attempts, correct});
+  }
+  return episodes;
+}

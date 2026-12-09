@@ -494,8 +494,8 @@ async function perform(db,input,at,upload,account,schemaDb){
     const oldMeme=s.meme,oldMemePhase=oldMeme?.phase;
     let changed=false,extra={},drawingWrite;
     const profileAttempts=[];
-    const recordAttempt=(player,mode,correct)=>{
-      if(player?.accountId)profileAttempts.push({accountId:player.accountId,mode:"multi:"+mode,correct});
+    const recordAttempt=(player,mode,correct,episode=null)=>{
+      if(player?.accountId)profileAttempts.push({accountId:player.accountId,mode:"multi:"+mode,correct,episode});
     };
     if(input.action==="join"&&!p){
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
@@ -612,7 +612,7 @@ async function perform(db,input,at,upload,account,schemaDb){
             "Choose an episode from the list.");
           correct=input.guess===entry.episode;
         }
-        if(!skip)recordAttempt(p,isRankedSpeed(s)?"rankedSpeed":s.mode,correct);
+        if(!skip)recordAttempt(p,isRankedSpeed(s)?"rankedSpeed":s.mode,correct,entry.timeline?null:entry.episode);
         if(correct&&config?.features.hideSolved)(p.solved??=[]).push(entry.episode);
         if(s.mode==="survival"){
           requireThat(p.lives>0,"You have been eliminated.",409);

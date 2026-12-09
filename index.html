@@ -626,7 +626,7 @@
         </div>
       </div>
     </section>
-    <section id="profile-stats-view" class="highscores-view public-profile" aria-label="Detailed player stats" hidden>
+    <section id="profile-stats-view" class="highscores-view public-profile" aria-labelledby="profile-stats-title" hidden>
       <a class="highscores-back" href="#/players" id="profile-stats-back">← Back to profile</a>
       <div class="public-profile-card">
         <header class="public-profile-header">
@@ -634,26 +634,46 @@
             <p class="public-profile-school" id="profile-stats-player" hidden></p>
             <h2 tabindex="-1" id="profile-stats-title">Detailed stats</h2>
           </div>
+          <a class="ranking-profile-link" id="profile-episode-stats-link" hidden>View episode stats →</a>
         </header>
         <p id="profile-stats-status" class="public-profile-status" role="status"></p>
-        <div class="public-profile-content profile-stats-detail" id="profile-stats-content" hidden>
+        <div class="public-profile-content" id="profile-stats-content" hidden>
           <p class="public-profile-note" id="profile-stats-privacy" hidden>Only you can see these stats.</p>
-          <section aria-labelledby="profile-stats-solo">
-            <h3 id="profile-stats-solo">Solo</h3>
-            <p class="public-profile-note">★ Counts toward the profile summary and nemesis episode.</p>
-            <table class="profile-stats-table" aria-labelledby="profile-stats-solo">
-              <thead><tr><th scope="col">Mode</th><th scope="col">Guesses</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
-              <tbody id="profile-stats-solo-rows"></tbody>
-            </table>
-            <p class="public-profile-note" id="profile-stats-legacy" hidden></p>
-          </section>
-          <section aria-labelledby="profile-stats-multiplayer">
-            <h3 id="profile-stats-multiplayer">Multiplayer</h3>
-            <table class="profile-stats-table" aria-labelledby="profile-stats-multiplayer">
-              <thead><tr><th scope="col">Mode</th><th scope="col">Guesses / entries</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
-              <tbody id="profile-stats-multiplayer-rows"></tbody>
-            </table>
-          </section>
+          <div class="profile-stats-detail" id="profile-mode-stats-panel">
+            <section aria-labelledby="profile-stats-solo">
+              <h3 id="profile-stats-solo">Solo</h3>
+              <p class="public-profile-note">★ Counts toward the profile summary and nemesis episode.</p>
+              <table class="profile-stats-table" aria-labelledby="profile-stats-solo">
+                <thead><tr><th scope="col">Mode</th><th scope="col">Guesses</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
+                <tbody id="profile-stats-solo-rows"></tbody>
+              </table>
+              <p class="public-profile-note" id="profile-stats-legacy" hidden></p>
+            </section>
+            <section aria-labelledby="profile-stats-multiplayer">
+              <h3 id="profile-stats-multiplayer">Multiplayer</h3>
+              <table class="profile-stats-table" aria-labelledby="profile-stats-multiplayer">
+                <thead><tr><th scope="col">Mode</th><th scope="col">Guesses / entries</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
+                <tbody id="profile-stats-multiplayer-rows"></tbody>
+              </table>
+            </section>
+          </div>
+          <div id="profile-episode-stats-panel" hidden>
+            <label class="profile-episode-stats-picker" for="profile-episode-stats-select">Episode
+              <select id="profile-episode-stats-select"><option value="">Choose an episode</option></select>
+            </label>
+            <div class="profile-episode-stats-results" id="profile-episode-stats-results" hidden>
+              <dl class="public-profile-stats profile-episode-stats-summary" aria-live="polite">
+                <div><dt>Standard guessing</dt><dd><span id="profile-episode-standard-accuracy"></span><small id="profile-episode-standard-count" class="public-profile-note"></small></dd></div>
+                <div><dt>Only End Tag</dt><dd><span id="profile-episode-end-tag-accuracy"></span><small id="profile-episode-end-tag-count" class="public-profile-note"></small></dd></div>
+                <div><dt>No End Tag</dt><dd><span id="profile-episode-no-end-tag-accuracy"></span><small id="profile-episode-no-end-tag-count" class="public-profile-note"></small></dd></div>
+              </dl>
+              <p class="public-profile-note">Standard guessing combines Classic Normal, Classic Hard and One Life, 110.</p>
+              <table class="profile-stats-table" id="profile-episode-stats-table" aria-label="Episode stats by mode" hidden>
+                <thead><tr><th scope="col">Mode</th><th scope="col">Guesses</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
+                <tbody id="profile-episode-stats-rows"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -730,7 +750,7 @@
     <form id="account-profile" hidden>
       <label>Public nickname<input name="nickname" maxlength="64" autocomplete="nickname" required></label>
       <label>Favorite episode<select name="favoriteEpisode"><option value="">Choose an episode (optional)</option></select></label>
-      <label class="account-stat-sharing"><input type="checkbox" name="shareStats" checked> Share my guess stats, detailed mode stats and nemesis episode</label>
+      <label class="account-stat-sharing"><input type="checkbox" name="shareStats" checked> Share my stats by mode and episode, and my nemesis episode</label>
       <button class="primary-action" type="submit">Save profile</button>
     </form>
     <details id="account-deletion-options" class="account-deletion" hidden>
@@ -763,7 +783,7 @@
     <button class="mp-button secondary" type="button" id="account-sign-out" hidden>Sign out</button>
     <details class="account-privacy">
       <summary>Account privacy</summary>
-      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, guess and submission totals by game mode, badges and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records, badges and ranked Speed results are public. Other players can see your guess stats, detailed mode stats and nemesis episode when you turn on sharing.</p>
+      <p>Google Firebase Authentication processes your email address and sign-in information in the United States. Community Guesser stores your account ID, profile choices, guess totals by mode and episode, submission totals by mode, badges and ranked match results in Cloudflare D1. Your nickname, initials, favorite episode, leaderboard records, badges and ranked Speed results are public. Other players can see your stats by mode and episode and your nemesis episode when you turn on sharing.</p>
     </details>
   </dialog>
   <script src="js/episodes.js"></script>

@@ -63,13 +63,17 @@ test("Ranked Speed uses fixed rules, gates images, and persists one group result
   assert.equal(allowedFrame(state,state.sequence[0].token,matchesAt,players[0].token),state.sequence[0]);
   let at=matchesAt;
   const winners=[0,0,0,0,1,1,1,2,2,3];
+  let finalEpisode;
   for(let i=0;i<winners.length;i++){
     const current=(await loadRoom(db,code,at)).state;
     const frame=current.sequence[i];
     const answer={...players[winners[i]],action:"guess",match:current.match,round:frame.token,guess:frame.episode};
     const responses=await Promise.all(Array.from({length:i===9?3:1},()=>send(db,answer,at)));
     assert.equal(responses.filter(response=>response.outcome?.correct).length,1);
-    if(i===9)assert.ok(responses.every(response=>response.room.phase==="finished"));
+    if(i===9){
+      assert.ok(responses.every(response=>response.room.phase==="finished"));
+      finalEpisode=frame.episode;
+    }
     at=responses[0].room.nextAt;
   }
   const {results}=await db.prepare("SELECT sequence,player_count FROM cg_speed_matches").all();
@@ -89,6 +93,12 @@ test("Ranked Speed uses fixed rules, gates images, and persists one group result
   assert.equal(details.status,200);
   const {stats}=await details.json();
   assert.deepEqual(stats.multiplayer.filter(row=>row.attempts),[{label:"Ranked Speed",attempts:1,correct:1}]);
+  const episodes=await publicProfile({env:{DB:db},
+    request:new Request("https://example.test/api/public-profile?id="+profiles[3].profileId+"&view=episode-stats")});
+  assert.equal(episodes.status,200);
+  assert.deepEqual((await episodes.json()).stats,{
+    [finalEpisode]:[{mode:"multi:rankedSpeed",label:"Ranked Speed",attempts:1,correct:1}]
+  });
 });
 
 test("Concurrent ranked finishes use the latest Elo and countdown cancellations award no rating",async()=>{

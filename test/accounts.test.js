@@ -294,7 +294,7 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
   const view = async viewer => (await call(publicProfileApi, db, "public-profile?id=" + player.profileId, {token: viewer})).json();
   await setup(db);
 
-  const [answer, wrong] = EPISODES;
+  const [wrong, answer] = EPISODES;
   async function seed(challenge = "classic", mode = "normal") {
     const round = await start(db, {challenge, mode});
     const {state} = await load(db, round.session);
@@ -320,17 +320,26 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
 
   assert.equal((await guess(await seed("classic", "easy"), wrong)).status, 200);
   assert.equal((await guess(await seed("four"), answer)).status, 200);
+  assert.equal((await guess(await seed("endTags"), answer)).status, 200);
+  assert.equal((await guess(await seed("noEndTags"), wrong)).status, 200);
   await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed) VALUES (?,?,?,?)")
     .bind("account-a", wrong, 10, 9).run();
-  const details = async viewer => (await (await call(publicProfileApi, db, "public-profile?id="+player.profileId+"&view=stats", {token: viewer})).json()).stats;
+  const details = async (viewer, view="stats") => (await (await call(publicProfileApi, db, "public-profile?id="+player.profileId+"&view="+view, {token: viewer})).json()).stats;
   const detail = await details();
   const tracked = detail.solo.filter(mode => mode.attempts).map(({label, attempts, correct, inSummary}) => [label, attempts, correct, inSummary]);
   assert.deepEqual(tracked, [
     ["Classic · Easy", 1, 0, false], ["Classic · Normal", 4, 1, true],
+    ["Only End Tag", 1, 1, true], ["No End Tag", 1, 0, true],
     ["Four Choices", 1, 1, false], ["Daily Challenge", 1, 0, false], ["Communityle", 1, 0, false]
   ]);
   assert.deepEqual(detail.legacy, {attempts: 19, correct: 10});
-  const expected = {attempts: 4, correct: 1, nemesis: {episode: answer, missed: 3, attempts: 4}};
+  const episodeStats = await details(undefined,"episode-stats");
+  assert.deepEqual(episodeStats[answer].map(({mode,attempts,correct})=>[mode,attempts,correct]), [
+    ["solo:classic:easy",1,0],["solo:classic:normal",4,1],["solo:communityle",1,0],["solo:daily",1,0],
+    ["solo:endTags",1,1],["solo:four",1,1],["solo:noEndTags",1,0]
+  ]);
+  assert.deepEqual(episodeStats[wrong],[{mode:null,label:"Earlier solo guesses",attempts:19,correct:10}]);
+  const expected = {attempts: 6, correct: 2, nemesis: {episode: answer, missed: 4, attempts: 6}};
   assert.deepEqual((await view(token)).stats, expected);
   assert.deepEqual((await view()).stats, expected);
   assert.deepEqual((await view(otherToken)).stats, expected);
@@ -343,4 +352,7 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
   assert.equal(await details(), null);
   assert.equal(await details(otherToken), null);
   assert.deepEqual(await details(token), detail);
+  assert.equal(await details(undefined,"episode-stats"), null);
+  assert.equal(await details(otherToken,"episode-stats"), null);
+  assert.deepEqual(await details(token,"episode-stats"), episodeStats);
 });

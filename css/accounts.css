@@ -96,3 +96,9 @@
 .profile-stats-table th:first-child{text-align:left}
 .profile-stats-table thead th{background:#283440;color:#dce7f5}
 .profile-stats-table tbody th{font-weight:550}
+.profile-episode-stats-picker{display:grid;gap:8px;margin-top:8px;font-size:14px;font-weight:650}
+.profile-episode-stats-picker select{width:100%;min-width:0;padding:10px 12px;border:1px solid #526776;border-radius:10px;background:#283440;color:#fff;color-scheme:dark;font:inherit;font-size:16px}
+.profile-episode-stats-picker select:focus-visible{outline:2px solid #afdccb;outline-offset:3px}
+.profile-episode-stats-results{margin-top:16px}
+.profile-episode-stats-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+.profile-episode-stats-summary .public-profile-note{display:block;margin-top:4px;font-weight:400}

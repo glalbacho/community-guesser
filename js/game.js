@@ -51,8 +51,10 @@
   const profileView=$("profile-view"), profileTitle=$("public-profile-title"), profileStatus=$("public-profile-status");
   const profileHeader=$("public-profile-header");
   const profileStatsView=$("profile-stats-view");
+  const profileEpisodeSelect=$("profile-episode-stats-select");
   const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
   let profileFetchVersion=0,viewedProfileId=null,viewedProfileRef=null;
+  let profileEpisodeStats={};
   const playersView=$("players-view");
   const gameView = document.querySelector("main.game");
   const memeView = $("meme-view"), memeOpen = $("open-meme");
@@ -1534,43 +1536,101 @@
       body.append(row);
     }
   }
-  function showProfileModeStats(data,reference){
-    $("profile-stats-player").textContent=data.nickname;
-    $("profile-stats-player").hidden=false;
-    $("profile-stats-back").href="#/profile/"+encodeURIComponent(reference);
-    if(!data.stats){
-      $("profile-stats-status").textContent="This player keeps their stats private.";
-      return;
-    }
-    const {solo,multiplayer,legacy}=data.stats;
+  function showProfileModeStats({solo,multiplayer,legacy}){
     showProfileModeRows("profile-stats-solo-rows",solo);
     showProfileModeRows("profile-stats-multiplayer-rows",multiplayer);
-    $("profile-stats-privacy").hidden=data.shareStats;
     const legacyNote=$("profile-stats-legacy");
     legacyNote.hidden=!legacy.attempts;
     legacyNote.textContent=legacy.attempts
       ? `${legacy.attempts.toLocaleString()} earlier solo guesses · ${legacy.correct.toLocaleString()} correct. These guesses were recorded without a mode.`
       : "";
+  }
+  const episodeSummaryModes={
+    standard:["solo:classic:normal","solo:classic:hard","solo:one110"],
+    "end-tag":["solo:endTags"],
+    "no-end-tag":["solo:noEndTags"]
+  };
+  function renderProfileEpisodeStats(){
+    const episode=profileEpisodeSelect.value;
+    $("profile-episode-stats-results").hidden=!episode;
+    if(!episode)return;
+    const rows=profileEpisodeStats[episode]??[];
+    for(const [group,modes] of Object.entries(episodeSummaryModes)){
+      let attempts=0,correct=0;
+      for(const row of rows){
+        if(!modes.includes(row.mode))continue;
+        attempts+=row.attempts;
+        correct+=row.correct;
+      }
+      $("profile-episode-"+group+"-accuracy").textContent=attempts?Math.round(100*correct/attempts)+"%":"—";
+      $("profile-episode-"+group+"-count").textContent=attempts
+        ? `${correct.toLocaleString()} of ${attempts.toLocaleString()} correct` : "No guesses";
+    }
+    showProfileModeRows("profile-episode-stats-rows",rows);
+    $("profile-episode-stats-table").hidden=!rows.length;
+  }
+  function showProfileEpisodeStats(stats){
+    if(profileEpisodeSelect.options.length===1){
+      let season;
+      let group;
+      for(const episode of episodes){
+        if(season!==seasonNumber(episode)){
+          season=seasonNumber(episode);
+          group=document.createElement("optgroup");
+          group.label="Season "+season;
+          profileEpisodeSelect.append(group);
+        }
+        const option=document.createElement("option");
+        option.value=episode.id;
+        option.textContent=label(episode);
+        group.append(option);
+      }
+    }
+    profileEpisodeStats=stats;
+    renderProfileEpisodeStats();
+  }
+  profileEpisodeSelect.addEventListener("change",renderProfileEpisodeStats);
+  function showDetailedProfileStats(data,reference,episodeView){
+    $("profile-stats-player").textContent=data.nickname;
+    $("profile-stats-player").hidden=false;
+    $("profile-stats-back").href="#"+profileRoute(reference,episodeView?"profile-stats":"profile");
+    if(!data.stats){
+      $("profile-stats-status").textContent="This player keeps their stats private.";
+      return;
+    }
+    const episodeLink=$("profile-episode-stats-link");
+    episodeLink.href="#"+profileRoute(reference,"profile-episode-stats");
+    episodeLink.hidden=episodeView;
+    $("profile-mode-stats-panel").hidden=episodeView;
+    $("profile-episode-stats-panel").hidden=!episodeView;
+    if(episodeView)showProfileEpisodeStats(data.stats);
+    else showProfileModeStats(data.stats);
+    $("profile-stats-privacy").hidden=data.shareStats;
     $("profile-stats-status").textContent="";
     $("profile-stats-content").hidden=false;
   }
-  async function fetchPublicProfile(reference,token,detailed){
+  async function fetchPublicProfile(reference,token,statsView){
     const headers=token?{Authorization:"Bearer "+token}:{};
     const params=new URLSearchParams({ref:reference});
-    if(detailed)params.set("view","stats");
+    if(statsView)params.set("view",statsView);
     const response=await fetch("/api/public-profile?"+params,{cache:"no-store",headers});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Profile unavailable.");
     return data;
   }
   async function loadPublicProfile(reference){
-    const version=++profileFetchVersion,view=activeView,detailed=view==="profile-stats";
+    const version=++profileFetchVersion,view=activeView;
+    const episodeView=view==="profile-episode-stats";
+    const statsView=episodeView?"episode-stats":view==="profile-stats"?"stats":"";
     const current=()=>version===profileFetchVersion&&activeView===view;
-    const status=detailed?$("profile-stats-status"):profileStatus;
+    const status=statsView?$("profile-stats-status"):profileStatus;
     viewedProfileId=null;
     viewedProfileRef=reference;
-    if(detailed){
-      $("profile-stats-back").href=reference?"#/profile/"+encodeURIComponent(reference):"#/players";
+    if(statsView){
+      $("profile-stats-back").href=reference?"#"+profileRoute(reference,episodeView?"profile-stats":"profile"):"#/players";
+      $("profile-stats-back").textContent=episodeView?"← Back to detailed stats":"← Back to profile";
+      $("profile-stats-title").textContent=episodeView?"Episode stats":"Detailed stats";
+      $("profile-episode-stats-link").hidden=true;
       $("profile-stats-player").hidden=true;
       $("profile-stats-content").hidden=true;
     }else{
@@ -1578,24 +1638,24 @@
       $("public-profile-content").hidden=true;
       profileScores.replaceChildren();
     }
-    status.textContent=detailed?"Loading stats…":"Loading profile…";
+    status.textContent=statsView?"Loading stats…":"Loading profile…";
     try{
       const token=await playStatsToken(reference);
       if(!current())return;
-      let data=await fetchPublicProfile(reference,token,detailed);
+      let data=await fetchPublicProfile(reference,token,statsView);
       if(!current())return;
       if(!token&&data.profileId){
         const ownerToken=await playStatsToken(data.profileId);
         if(!current())return;
-        if(ownerToken)data=await fetchPublicProfile(data.profileId,ownerToken,detailed);
+        if(ownerToken)data=await fetchPublicProfile(data.profileId,ownerToken,statsView);
       }
       if(!current())return;
       viewedProfileId=data.profileId;
       viewedProfileRef=data.profileSlug;
       const canonical=data.profileSlug||data.profileId;
-      setRoute("/profile/"+encodeURIComponent(canonical)+(detailed?"/stats":""),{replace:true});
-      if(detailed){
-        showProfileModeStats(data,canonical);
+      setRoute(profileRoute(canonical,view),{replace:true});
+      if(statsView){
+        showDetailedProfileStats(data,canonical,episodeView);
       }else{
         showPublicProfile(data);
         profileHeader.hidden=false;
@@ -1607,7 +1667,7 @@
     }
   }
   function refreshViewedProfile(event){
-    if(activeView!=="profile"&&activeView!=="profile-stats")return;
+    if(!isProfileView(activeView))return;
     const {profileId,previousProfileId,profileSlug,previousProfileSlug}=event.detail;
     const affected=[profileId,previousProfileId,profileSlug,previousProfileSlug].filter(Boolean);
     if(affected.includes(viewedProfileId)||affected.includes(viewedProfileRef))
@@ -1622,6 +1682,12 @@
     // Classic is the homepage; its difficulty is already saved in localStorage.
     if(challenge==="classic")return "";
     return "/"+challenge;
+  }
+  const isProfileView=view=>["profile","profile-stats","profile-episode-stats"].includes(view);
+  function profileRoute(reference,view){
+    const base="/profile/"+encodeURIComponent(reference);
+    if(view==="profile-episode-stats")return base+"/stats/episodes";
+    return view==="profile-stats"?base+"/stats":base;
   }
   function setRoute(route,{replace=false}={}) {
     if(!window.location)return;
@@ -1649,7 +1715,7 @@
     gameView.hidden=view!=="game";
     highscoresView.hidden=view!=="highscores";
     profileView.hidden=view!=="profile";
-    profileStatsView.hidden=view!=="profile-stats";
+    profileStatsView.hidden=view!=="profile-stats"&&view!=="profile-episode-stats";
     optionsView.hidden=view!=="options";
     memeView.hidden=view!=="meme";
     if(multiplayerView)multiplayerView.hidden=view!=="multiplayer";
@@ -1658,11 +1724,11 @@
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
     const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
-      :view==="profile"||view==="profile-stats"?"/profile/"+encodeURIComponent(detail)+(view==="profile-stats"?"/stats":""):view==="players"&&detail==="all"?"/players/all":"/"+view;
+      :isProfileView(view)?profileRoute(detail,view):view==="players"&&detail==="all"?"/players/all":"/"+view;
     setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
-    if(view==="profile"||view==="profile-stats")loadPublicProfile(detail);
+    if(isProfileView(view))loadPublicProfile(detail);
     if(view==="players"){
       if(detail==="all")playersInput.value="";
       searchPlayers(detail==="all"?1:0);
@@ -1676,7 +1742,8 @@
     if(name==="profile"){
       let reference="";
       try{reference=decodeURIComponent(parts[1]||"");}catch(_){}
-      navigateTo(parts[2]==="stats"?"profile-stats":"profile",reference);
+      const view=parts[2]!=="stats"?"profile":parts[3]==="episodes"?"profile-episode-stats":"profile-stats";
+      navigateTo(view,reference);
       return;
     }
     if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"||name==="players"){
