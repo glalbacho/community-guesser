@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "./helpers/d1-sqlite.js";
 import {saveProfile} from "../src/server/accounts.js";
-import {action, berlinDate, EPISODES, load, setup, start} from "../src/server/engine.js";
+import {action, berlinDate, EPISODES, load, setup, start, timelineSolution} from "../src/server/engine.js";
 import {setupProfileBadges} from "../src/server/profile-badges.js";
+import {setupProfileStats} from "../src/server/profile-stats.js";
 import {setupFinishers} from "../src/server/rankings-db.js";
 import {readClaimedScores} from "../src/server/ranking-claims.js";
 import {onRequest} from "../functions/api/public-profile.js";
@@ -24,14 +25,14 @@ async function answer(db,session,accountId,correct=true) {
   return response.json();
 }
 
-async function seedDailyHistory(db,accountId,mode,firstOffset) {
+async function seedDailyHistory(db,accountId,mode,firstOffset,days=364) {
   await setupProfileBadges(db);
   await db.prepare(`WITH RECURSIVE offsets(n) AS (
-    SELECT ? UNION ALL SELECT n+1 FROM offsets WHERE n<?+363
+    SELECT ? UNION ALL SELECT n+1 FROM offsets WHERE n<?
   )
   INSERT INTO cg_profile_daily_completions(account_id,mode,day)
   SELECT ?,?,date(?,'-' || n || ' days') FROM offsets`)
-    .bind(firstOffset,firstOffset,accountId,mode,berlinDate()).run();
+    .bind(firstOffset,firstOffset+days-1,accountId,mode,berlinDate()).run();
 }
 
 async function finishDailyWithNoPoints(db,accountId) {
@@ -87,6 +88,95 @@ test("A missed day and repeated finishes cannot fill a daily streak gap",async()
   const count=await db.prepare("SELECT COUNT(*) AS days FROM cg_profile_daily_completions WHERE mode='daily'").first();
   assert.equal(count.days,365);
   assert.equal((await view(db,profileId)).badges.seizeTheDay,undefined);
+});
+
+test("Notches counts 100 distinct Daily Challenge days without requiring a streak or wins",async()=>{
+  const db=database();
+  await setup(db);
+  const accountId="notches-player";
+  const {profileId}=await saveProfile(db,accountId,"Notches Player");
+  await seedDailyHistory(db,accountId,"daily",10,99);
+  await seedDailyHistory(db,accountId,"communityle",1,100);
+  assert.equal((await view(db,profileId)).badges.notches,undefined);
+  await finishDailyWithNoPoints(db,accountId);
+  await finishDailyWithNoPoints(db,accountId);
+  const badge=await db.prepare("SELECT badge FROM cg_profile_badges WHERE account_id=?").bind(accountId).first();
+  assert.equal(badge.badge,"notches");
+  assert.equal((await view(db,profileId)).badges.notches,true);
+});
+
+test("I See Your Value Now follows a Nemesis Episode over multiple games and resets on a miss of that episode",async()=>{
+  const db=database();
+  await setup(db);
+  await setupProfileStats(db);
+  const accountId="nemesis-player",nemesis=EPISODES[0],other=EPISODES[1];
+  const {profileId}=await saveProfile(db,accountId,"Nemesis Player");
+  await db.prepare(`INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed,mode,answer_episode)
+    VALUES (?,?,0,3,'solo:classic:normal',?)`).bind(accountId,"solo:classic:normal/"+nemesis,nemesis).run();
+  assert.equal((await view(db,profileId)).stats.nemesis.episode,nemesis);
+  async function guessEpisode(episode,correct){
+    const {session}=await start(db,{challenge:"classic",mode:"normal"});
+    const {state}=await load(db,session);
+    state.current.episode=episode;
+    await db.prepare("UPDATE cg_sessions SET state=? WHERE id=?").bind(JSON.stringify(state),session).run();
+    await answer(db,session,accountId,correct);
+  }
+  for(let i=0;i<4;i++)await guessEpisode(nemesis,true);
+  await guessEpisode(nemesis,false);
+  for(let i=0;i<4;i++)await guessEpisode(nemesis,true);
+  await guessEpisode(other,false);
+  assert.equal((await view(db,profileId)).badges.iSeeYourValueNow,undefined);
+  await guessEpisode(nemesis,true);
+  assert.equal((await view(db,profileId)).badges.iSeeYourValueNow,true);
+});
+
+test("Inspector Spacetime needs 30 correct Timeline rounds in the same game",async()=>{
+  const db=database();
+  await setup(db);
+  const accountId="inspector-player";
+  const {profileId}=await saveProfile(db,accountId,"Inspector Player");
+  async function solveRounds(session,total){
+    for(let i=0;i<total;i++){
+      const {state}=await load(db,session);
+      const guess=timelineSolution(state).map(frame=>frame.token);
+      const result=await action(db,{action:"guess",session,guess},accountId);
+      assert.equal((await result.json()).correct,true);
+      assert.equal((await action(db,{action:"next",session})).status,200);
+    }
+  }
+  await solveRounds((await start(db,{challenge:"timeline"})).session,2);
+  const {session}=await start(db,{challenge:"episodeTimeline"});
+  await solveRounds(session,29);
+  assert.equal((await view(db,profileId)).badges.inspectorSpacetime,undefined);
+  await solveRounds(session,1);
+  assert.equal((await view(db,profileId)).badges.inspectorSpacetime,true);
+});
+
+test("Remedial Chaos Theory uses six modes on the same puzzle day and ignores replayed Daily answers",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-03-29T04:30:00Z")});
+  const db=database();
+  await setup(db);
+  const accountId="chaos-player";
+  const {profileId}=await saveProfile(db,accountId,"Chaos Player");
+  const modes=["easy","normal","hard","impossible"].map(mode=>({challenge:"classic",mode}));
+  modes.push({challenge:"noEndTags"},{challenge:"progressive"});
+  async function makeFive(config,count=5){
+    const {session}=await start(db,config);
+    for(let i=0;i<count;i++)await answer(db,session,accountId);
+    return session;
+  }
+  await makeFive(modes[0]);
+  t.mock.timers.setTime(Date.now()+24*60*60*1000);
+  for(const mode of modes.slice(1))await makeFive(mode);
+  for(let i=0;i<5;i++)await makeFive({challenge:"daily"},1);
+  assert.equal((await view(db,profileId)).badges.remedialChaosTheory,undefined);
+
+  const session=await makeFive(modes[0],4);
+  const {state}=await load(db,session);
+  const guess={action:"guess",session,guess:state.current.episode,autoNext:true};
+  const responses=await Promise.all([action(db,guess,accountId),action(db,guess,accountId)]);
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  assert.equal((await view(db,profileId)).badges.remedialChaosTheory,true);
 });
 
 test("A signed-in One Life run awards the 50 and 55 milestones immediately and permanently",async()=>{

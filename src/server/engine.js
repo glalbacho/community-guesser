@@ -1,6 +1,7 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
 import {recordProfileAttempts, setupProfileStats, soloStatMode} from "./profile-stats.js";
-import {prepareDailyCompletion, recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
+import {prepareCorrectModeGuess, prepareDailyCompletion, prepareSoloNemesis, recordProfileBadges,
+  setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
 import {prepareGameHighScore} from "./personal-high-scores.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
@@ -37,11 +38,11 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
 });
 export { json };
 
-export function berlinDate() {
+export function berlinDate(at=Date.now()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
     timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit",
     hour:"2-digit",hourCycle:"h23"
-  }).formatToParts(new Date()).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
+  }).formatToParts(new Date(at)).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
   const day = new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,
     Number(parts.day)-(Number(parts.hour)<6?1:0)));
   return day.toISOString().slice(0,10);
@@ -205,6 +206,8 @@ export async function load(db,id) {
   return {...row, state:JSON.parse(row.state)};
 }
 export async function persist(db,row,profileGuess,badgeAward,saveHighScore=false) {
+  const trackBadges=profileGuess&&row.state.config.challenge!=="communityle";
+  if(trackBadges)row.state.badgeAction=uuid();
   const update=db.prepare("UPDATE cg_sessions SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?")
     .bind(JSON.stringify(row.state),now(),row.id,row.version);
   const statements=[update];
@@ -219,10 +222,21 @@ export async function persist(db,row,profileGuess,badgeAward,saveHighScore=false
   if(saveHighScore)statements.push(await prepareGameHighScore(db,row));
   const dailyCompletion=profileGuess&&row.state.finished
     ?await prepareDailyCompletion(db,profileGuess.accountId,row.state.config.challenge,row.state.date):[];
+  const dailyBadgeIndex=dailyCompletion.length?statements.length+1:-1;
   statements.push(...dailyCompletion);
+  if(trackBadges){
+    // Identify this exact accepted update even if a concurrent guess read the same version.
+    const guard={sql:"EXISTS (SELECT 1 FROM cg_sessions WHERE id=? AND json_extract(state,'$.badgeAction')=?)",
+      args:[row.id,row.state.badgeAction]};
+    statements.push(...await prepareSoloNemesis(db,profileGuess,guard));
+    if(profileGuess.correct){
+      const day=row.state.config.challenge==="daily"?row.state.date:berlinDate();
+      statements.push(...await prepareCorrectModeGuess(db,profileGuess,day,guard));
+    }
+  }
   const results=statements.length===1?[await update.run()]:await db.batch(statements);
   if(results[0].meta?.changes!==1)return false;
-  row.dailyBadgeUnlocked=dailyCompletion.length>0&&results.at(-1).meta?.changes===1;
+  row.dailyBadgeUnlocked=results[dailyBadgeIndex]?.meta?.changes===1;
   row.version++;
   return true;
 }

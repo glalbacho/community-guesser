@@ -694,6 +694,67 @@ test("On the Clock spectating shares the live guess, and the next player gets a 
   assert.deepEqual(loadTimeout.room.winners,[watch.room.clock.order[0]]);
 });
 
+test("Second Changce is awarded only to a signed-in clock winner who fell below five seconds",async()=>{
+  for(const [remaining,earned] of [[5000,false],[4999,true]]){
+    const db=database();
+    const people=[];
+    for(let i=0;i<2;i++){
+      const account={id:"clock-player-"+i,nickname:"Clock Player "+i};
+      const request=i===0?{action:"create",mode:"onTheClock",settings:{clockTime:15,clockStartBonus:0}}:
+        {action:"join",code:people[0].code};
+      const response=await multiplayerAction(db,request,BASE,null,account);
+      assert.equal(response.status,200);
+      const {room,credentials,me}=await response.json();
+      people.push({account:account.id,id:me.id,code:room.code,token:credentials.token});
+    }
+    const started=await call(db,{...people[0],action:"start"},BASE);
+    const at=started.room.startsAt;
+    const state=await hidden(db,people[0].code,at);
+    const [starter,opponent]=state.clock.order.map(id=>people.find(player=>player.id===id));
+    const first={match:state.match,round:state.sequence[0].token};
+    await call(db,{...starter,...first,action:"clock-ready"},at);
+    const handoff=at+15000-remaining;
+    const solved=await call(db,{...starter,...first,action:"guess",guess:state.sequence[0].episode},handoff);
+    assert.equal(solved.outcome.correct,true);
+    const next=await call(db,{...opponent,action:"state"},handoff);
+    const ready=await call(db,{...opponent,match:state.match,round:next.round.token,action:"clock-ready"},handoff);
+    const finished=await call(db,{...opponent,action:"state"},ready.room.clock.deadline);
+    assert.deepEqual(finished.room.winners,[starter.id]);
+    const rows=await db.prepare("SELECT account_id FROM cg_profile_badges WHERE badge='second-changce'").all();
+    assert.deepEqual(rows.results.map(row=>row.account_id),earned?[starter.account]:[]);
+  }
+});
+
+test("A missed multiplayer Timeline round breaks the match streak for Inspector Spacetime",async()=>{
+  const db=database();
+  const account={id:"timeline-player",nickname:"Timeline Player"};
+  const response=await multiplayerAction(db,{action:"create",mode:"speed",settings:{rounds:32,
+    guess:{format:"timeline"}}},BASE,null,account);
+  assert.equal(response.status,200);
+  const created=await response.json();
+  const host={code:created.room.code,token:created.credentials.token};
+  await call(db,{code:host.code,action:"join",name:"Guest"});
+  const started=await call(db,{...host,action:"start"});
+  let at=started.room.startsAt;
+  async function solve(){
+    const state=await hidden(db,host.code,at);
+    const round=state.sequence[state.index];
+    const guess=timelineSolution({config:state.settings.guess,current:round}).map(frame=>frame.token);
+    const result=await call(db,{...host,action:"guess",match:state.match,round:round.token,guess},at);
+    assert.equal(result.outcome.correct,true);
+    at+=500;
+  }
+  await solve();
+  at=(await hidden(db,host.code,at)).roundEndsAt;
+  await call(db,{...host,action:"state"},at);
+  at+=500;
+  for(let i=0;i<29;i++)await solve();
+  const badge=()=>db.prepare("SELECT badge FROM cg_profile_badges WHERE account_id=?").bind(account.id).first();
+  assert.equal(await badge(),null);
+  await solve();
+  assert.equal((await badge()).badge,"inspector-spacetime");
+});
+
 test("On the Clock caps lobbies at two and Speed can turn off the wrong guess lock",async()=>{
   const {db,host}=await lobby("onTheClock");
   const extra={action:"join",code:host.code,name:"Third"};

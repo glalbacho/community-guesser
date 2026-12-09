@@ -4,6 +4,13 @@ const summaryModes = [
   "solo:classic:normal", "solo:classic:hard", "solo:classic:impossible",
   "solo:one110", "solo:endTags", "solo:noEndTags"
 ];
+export const profileSummaryEpisodes = `SELECT answer_episode AS episode, SUM(correct) AS correct,
+  SUM(correct+missed) AS attempts, SUM(missed) AS missed
+  FROM cg_profile_episode_stats
+  WHERE account_id=? AND mode IN (SELECT value FROM json_each(?))
+  GROUP BY answer_episode`;
+export const profileSummaryModes = JSON.stringify(summaryModes);
+export const countsTowardNemesis = mode => summaryModes.includes(mode);
 const soloModes = {
   "classic:easy": "Classic · Easy",
   "classic:normal": "Classic · Normal",
@@ -78,18 +85,12 @@ export function recordProfileAttempts(db, attempts) {
 
 export async function readProfileStats(db, accountId) {
   await setupProfileStats(db);
-  const row = await db.prepare(`WITH episodes AS (
-      SELECT answer_episode AS episode, SUM(correct) AS correct,
-        SUM(correct+missed) AS attempts, SUM(missed) AS missed
-      FROM cg_profile_episode_stats
-      WHERE account_id=? AND mode IN (SELECT value FROM json_each(?))
-      GROUP BY answer_episode
-    )
+  const row = await db.prepare(`WITH episodes AS (${profileSummaryEpisodes})
     SELECT episode, missed, attempts AS episode_attempts,
       SUM(correct) OVER () AS total_correct, SUM(attempts) OVER () AS total_attempts
     FROM episodes
     ORDER BY missed DESC, CAST(missed AS REAL)/attempts DESC, episode ASC LIMIT 1`)
-    .bind(accountId, JSON.stringify(summaryModes)).first();
+    .bind(accountId, profileSummaryModes).first();
   return {
     attempts: row?.total_attempts ?? 0,
     correct: row?.total_correct ?? 0,

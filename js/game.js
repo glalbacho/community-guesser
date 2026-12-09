@@ -1519,6 +1519,8 @@
     $("public-profile-streets-behind").hidden=!data.badges?.streetsBehind;
     $("public-profile-seize-the-day").hidden=!data.badges?.seizeTheDay;
     $("public-profile-communityle-streak").hidden=!data.badges?.communityleStreak;
+    for(const badge of profileView.querySelectorAll("[data-profile-badge]"))
+      badge.hidden=!data.badges?.[badge.dataset.profileBadge];
     $("profile-speed-challenge").hidden=data.owner;
 
     const {stats}=data;

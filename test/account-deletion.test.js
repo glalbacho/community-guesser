@@ -76,6 +76,10 @@ test("Purge retries Firebase failures and removes only the overdue account and l
   await db.prepare("INSERT INTO cg_profile_badges(account_id,badge) VALUES (?,?)").bind(user.id,"test-badge").run();
   await db.prepare("INSERT INTO cg_profile_daily_completions(account_id,mode,day) VALUES (?,?,?)")
     .bind(user.id,"daily","2026-12-09").run();
+  await db.prepare("INSERT INTO cg_profile_nemesis_progress(account_id,episode,streak) VALUES (?,?,?)")
+    .bind(user.id,"S01E01",2).run();
+  await db.prepare("INSERT INTO cg_profile_daily_mode_progress(account_id,mode,day,correct,episodes) VALUES (?,?,?,?,?)")
+    .bind(user.id,"solo:classic:normal","2026-12-09",3,"[]").run();
   await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed) VALUES (?,?,?,?)")
     .bind(user.id,"S01E01",2,1).run();
   await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed,mode,answer_episode) VALUES (?,?,?,?,?,?)")
@@ -106,6 +110,7 @@ test("Purge retries Firebase failures and removes only the overdue account and l
   for(const [table,column,value] of [
     ["cg_profiles","account_id",user.id],["cg_profile_badges","account_id",user.id],
     ["cg_profile_daily_completions","account_id",user.id],
+    ["cg_profile_nemesis_progress","account_id",user.id],["cg_profile_daily_mode_progress","account_id",user.id],
     ["cg_profile_episode_stats","account_id",user.id],["cg_speed_ratings","account_id",user.id],
     ["cg_personal_high_scores","account_id",user.id],["cg_personal_high_scores","account_id",noProfile.id],
     ["cg_sessions","id",session],["cg_leaderboard","profile_id",profile.profileId],

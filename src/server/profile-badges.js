@@ -1,8 +1,21 @@
 import {oncePerDatabase} from "./schema.js";
-import {readSoloGuessCount} from "./profile-stats.js";
+import {countsTowardNemesis, profileSummaryEpisodes, profileSummaryModes, readSoloGuessCount} from "./profile-stats.js";
 
 const HALFWAY = "halfway-through";
 const STREETS_AHEAD = "streets-ahead";
+const NOTCHES = "notches";
+const NEMESIS = "i-see-your-value-now";
+const CHAOS = "remedial-chaos-theory";
+export const INSPECTOR = "inspector-spacetime";
+export const INSPECTOR_ROUNDS = 30;
+const TIMELINE_FORMATS = new Set(["timeline","episodeTimeline","episodeGroups"]);
+export const isTimelineBadgeFormat = format => TIMELINE_FORMATS.has(format);
+export const SECOND_CHANGCE = "second-changce";
+export const LEONARD_LIKES_THIS = "leonard-likes-this";
+const newBadges = {
+  iSeeYourValueNow:NEMESIS,notches:NOTCHES,inspectorSpacetime:INSPECTOR,
+  remedialChaosTheory:CHAOS,secondChangce:SECOND_CHANGCE,leonardLikesThis:LEONARD_LIKES_THIS
+};
 const DAILY_STREAK_BADGES = new Map([
   ["daily","seize-the-day"],
   ["communityle","communityle-streak"]
@@ -34,6 +47,15 @@ export const setupProfileBadges = oncePerDatabase(async db => {
       mode TEXT NOT NULL,
       day TEXT NOT NULL,
       PRIMARY KEY (account_id,mode,day)
+    ) WITHOUT ROWID`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cg_profile_nemesis_progress (
+      account_id TEXT NOT NULL, episode TEXT NOT NULL, streak INTEGER NOT NULL,
+      PRIMARY KEY (account_id,episode)
+    ) WITHOUT ROWID`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cg_profile_daily_mode_progress (
+      account_id TEXT NOT NULL, mode TEXT NOT NULL, day TEXT NOT NULL, correct INTEGER NOT NULL,
+      episodes TEXT NOT NULL,
+      PRIMARY KEY (account_id,mode)
     ) WITHOUT ROWID`)
   ]);
 });
@@ -58,8 +80,69 @@ export async function prepareDailyCompletion(db,accountId,mode,day) {
     INSERT OR IGNORE INTO cg_profile_badges(account_id,badge)
     SELECT ?,? WHERE changes()=1 AND EXISTS (
       SELECT 1 FROM dates GROUP BY streak HAVING COUNT(*)>=?
-    )`).bind(accountId,mode,day,daysBefore,day,daysAfter,accountId,badge,DAILY_STREAK_DAYS)
+    )`).bind(accountId,mode,day,daysBefore,day,daysAfter,accountId,badge,DAILY_STREAK_DAYS),
+    ...(mode==="daily"?[recordNotches(db,accountId)]:[])
   ];
+}
+
+function recordNotches(db,accountId) {
+  return db.prepare(`INSERT OR IGNORE INTO cg_profile_badges(account_id,badge)
+    SELECT ?,? WHERE EXISTS (
+      SELECT 1 FROM cg_profile_daily_completions WHERE account_id=? AND mode='daily' LIMIT 1 OFFSET 99
+    )`).bind(accountId,NOTCHES,accountId);
+}
+
+export async function prepareSoloNemesis(db,{accountId,mode,episode,correct},guard) {
+  if (!episode||!countsTowardNemesis(mode)) return [];
+  await setupProfileBadges(db);
+  if (!correct) return [db.prepare(`DELETE FROM cg_profile_nemesis_progress
+    WHERE account_id=? AND episode=? AND ${guard.sql}`).bind(accountId,episode,...guard.args)];
+
+  // The attempt is already in the stats. Subtract it when finding the nemesis
+  // at the start of this guess, and keep tracking any episode already started.
+  return [
+    db.prepare(`WITH episodes AS (${profileSummaryEpisodes})
+      INSERT INTO cg_profile_nemesis_progress(account_id,episode,streak)
+      SELECT ?,?,1 WHERE ${guard.sql}
+        AND NOT EXISTS (SELECT 1 FROM cg_profile_badges WHERE account_id=? AND badge=?)
+        AND (EXISTS (SELECT 1 FROM cg_profile_nemesis_progress WHERE account_id=? AND episode=?)
+          OR ?=(SELECT episode FROM episodes WHERE missed>=3
+            ORDER BY missed DESC, CAST(missed AS REAL)/(attempts-(episode=?)) DESC, episode LIMIT 1))
+      ON CONFLICT(account_id,episode) DO UPDATE SET streak=streak+1`)
+      .bind(accountId,profileSummaryModes,accountId,episode,...guard.args,accountId,NEMESIS,accountId,episode,episode,episode),
+    db.prepare(`INSERT OR IGNORE INTO cg_profile_badges(account_id,badge) SELECT ?,?
+      WHERE changes()=1 AND EXISTS (SELECT 1 FROM cg_profile_nemesis_progress
+        WHERE account_id=? AND episode=? AND streak>=5)`).bind(accountId,NEMESIS,accountId,episode)
+  ];
+}
+
+export async function prepareCorrectModeGuess(db,{accountId,mode,episode},day,guard,schemaDb=db) {
+  // Communityle has just one genuine correct answer per release.
+  if (mode==="solo:communityle") return [];
+  await setupProfileBadges(schemaDb);
+  const dailyEpisode=mode==="solo:daily"?episode:null;
+  return [
+    db.prepare(`INSERT INTO cg_profile_daily_mode_progress(account_id,mode,day,correct,episodes)
+      SELECT ?,?,?,1,? WHERE ${guard.sql}
+        AND NOT EXISTS (SELECT 1 FROM cg_profile_badges WHERE account_id=? AND badge=?)
+      ON CONFLICT(account_id,mode) DO UPDATE SET day=excluded.day,
+        correct=CASE WHEN day=excluded.day THEN correct+1 ELSE 1 END,
+        episodes=CASE WHEN day=excluded.day AND ? IS NOT NULL THEN json_insert(episodes,'$[#]',?)
+          ELSE excluded.episodes END
+      WHERE day<excluded.day OR (day=excluded.day AND correct<5
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(episodes) WHERE value=?)))`)
+      .bind(accountId,mode,day,JSON.stringify(dailyEpisode?[dailyEpisode]:[]),
+        ...guard.args,accountId,CHAOS,dailyEpisode,dailyEpisode,dailyEpisode,dailyEpisode),
+    db.prepare(`INSERT OR IGNORE INTO cg_profile_badges(account_id,badge)
+      SELECT ?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM cg_profile_daily_mode_progress
+        WHERE account_id=? AND day=? AND correct=5 LIMIT 1 OFFSET 5)`).bind(accountId,CHAOS,accountId,day)
+  ];
+}
+
+export function recordLobbyBadges(db,awards,guard) {
+  return db.prepare(`INSERT OR IGNORE INTO cg_profile_badges(account_id,badge)
+    SELECT value->>'$.accountId',value->>'$.badge' FROM json_each(?) WHERE ${guard.sql}`)
+    .bind(JSON.stringify(awards),...guard.args);
 }
 
 export function trackProfileStreak(state,accountId,correct) {
@@ -70,6 +153,7 @@ export function trackProfileStreak(state,accountId,correct) {
   const previous = state.profileStreak;
   const count = previous?.accountId === accountId ? previous.count + 1 : 1;
   state.profileStreak = {accountId,count};
+  if (count === INSPECTOR_ROUNDS && isTimelineBadgeFormat(state.config.format??state.config.challenge)) return [INSPECTOR];
   if (count === STREETS_AHEAD_GUESSES) return [STREETS_AHEAD];
   if (state.config.challenge === "one110" && count === HALFWAY_GUESSES) return [HALFWAY];
   return [];
@@ -108,7 +192,10 @@ const backfillProfileBadges = oncePerDatabase(async db => {
 export async function readProfileBadges(db,accountId,{scores,one110}) {
   await backfillProfileBadges(db);
   const guesses=await readSoloGuessCount(db,accountId);
-  const {results}=await db.prepare("SELECT badge FROM cg_profile_badges WHERE account_id=?").bind(accountId).all();
+  const {results}=await db.prepare(`SELECT badge FROM cg_profile_badges WHERE account_id=?
+    UNION SELECT ? WHERE EXISTS (
+      SELECT 1 FROM cg_profile_daily_completions WHERE account_id=? AND mode='daily' LIMIT 1 OFFSET 99
+    )`).bind(accountId,NOTCHES,accountId).all();
   const earned=new Set(results.map(row=>row.badge));
   const inferred=[];
   if (one110 || scores.some(({mode,score})=>mode===ONE110&&score>=HALFWAY_GUESSES))
@@ -124,6 +211,7 @@ export async function readProfileBadges(db,accountId,{scores,one110}) {
   const streetsBehind=!streetsAhead&&guesses>=STREETS_BEHIND_GUESSES;
   return {
     halfwayThrough:earned.has(HALFWAY),streetsAhead,streetsBehind,
+    ...Object.fromEntries(Object.entries(newBadges).filter(([,badge])=>earned.has(badge)).map(([key])=>[key,true])),
     ...(earned.has(DAILY_STREAK_BADGES.get("daily"))?{seizeTheDay:true}:{}),
     ...(earned.has(DAILY_STREAK_BADGES.get("communityle"))?{communityleStreak:true}:{})
   };

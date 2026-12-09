@@ -68,6 +68,7 @@ function visibleEntries(m) {
 }
 function review(s, at) {
   const m = s.meme, eligible = players(s);
+  const roundPlayers = m.framesByAuthor ? Object.keys(m.framesByAuthor) : eligible.map(p => p.id);
   const entries = m.entries.map(entry => {
     const voters = eligible.filter(p => p.id !== entry.author);
     const total = voters.reduce((sum, p) => sum + (m.ballots[p.id]?.[entry.id] ?? 0), 0);
@@ -75,7 +76,9 @@ function review(s, at) {
     const points = owner && voters.length ? Math.round(1000 * total / voters.length) : 0;
     if (owner) owner.score += points;
     const favorites = Object.values(m.favorites).filter(id => id === entry.id).length;
-    return {...entry, frames: entryFrames(m, entry), points, favorites};
+    const unanimous = Boolean(owner) && roundPlayers.length >= 5 &&
+      roundPlayers.every(id => id === entry.author || m.ballots[id]?.[entry.id] === 1);
+    return {...entry, frames: entryFrames(m, entry), points, favorites, unanimous};
   });
   m.entries = entries;
   m.phase = "review";

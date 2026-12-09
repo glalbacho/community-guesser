@@ -27,10 +27,21 @@ export function startClockTurn(clock, at) {
 }
 
 export function completeClockTurn(clock, at) {
-  clock.remaining[clock.turn % 2] = clock.deadline - at;
+  const side = clock.turn % 2;
+  clock.remaining[side] = clock.deadline - at;
+  if (clock.remaining[side] > 0 && clock.remaining[side] < 5000) {
+    (clock.reachedLowTime ??= [false,false])[side] = true;
+  }
   clock.turn++;
   clock.startedAt = null;
   clock.deadline = at + LOAD_GRACE_MS;
+}
+
+export function clockWinnerReachedLowTime(clock, id, at) {
+  const side = clock.order.indexOf(id);
+  if (side < 0) return false;
+  const remaining = clock.startedAt !== null && clock.turn % 2 === side ? clock.deadline - at : clock.remaining[side];
+  return clock.reachedLowTime?.[side] || remaining > 0 && remaining < 5000;
 }
 
 export function expireClock(s, at) {

@@ -4,12 +4,12 @@ import {database} from "./helpers/d1-sqlite.js";
 import {multiplayerAction, loadRoom, allowedFrame} from "../src/server/multiplayer.js";
 
 const at = Date.now();
-async function call(db, input, time = at) {
-  const response = await multiplayerAction(db, input, time);
+async function call(db, input, time = at, account = null) {
+  const response = await multiplayerAction(db, input, time, null, account);
   return {status: response.status, ...await response.json()};
 }
-async function game(settings = {}, count = 2) {
-  const db = database(), created = await call(db, {action: "create", mode: "memeBattle", name: "Host", settings});
+async function game(settings = {}, count = 2, account = null) {
+  const db = database(), created = await call(db, {action: "create", mode: "memeBattle", name: "Host", settings}, at, account);
   const host = {code: created.room.code, token: created.credentials.token};
   const people = [host];
   for (let i = 1; i < count; i++) {
@@ -33,6 +33,30 @@ async function submitAll(g) {
     assert.equal(g.state.status, 200);
   }
 }
+
+test("Leonard Likes This requires a Like from all other voters in a round of at least five", async () => {
+  for (const [players, lastVote, earned] of [[4, 1, false], [5, 0, false], [5, 1, true]]) {
+    const account = {id: "meme-account", nickname: "Meme Player"};
+    const g = await game({memeRounds: 1}, players, account);
+    await submitAll(g);
+    while (g.state.meme.phase === "vote") {
+      const [meme] = g.state.meme.entries;
+      if (meme.captions[0].top === "Caption 0") {
+        for (const [index, player] of g.people.slice(1).entries()) {
+          g.state = await action(g, player, "meme-vote", {meme: meme.id, value: index === players - 2 ? lastVote : 1});
+          assert.equal(g.state.status, 200);
+        }
+      } else {
+        await next(g);
+      }
+    }
+    assert.equal(g.state.meme.phase, "favorite");
+    await next(g);
+    const table = await g.db.prepare("SELECT name FROM sqlite_master WHERE name='cg_profile_badges'").first();
+    const badge = table && await g.db.prepare("SELECT badge FROM cg_profile_badges WHERE account_id=?").bind(account.id).first();
+    assert.equal(badge?.badge === "leonard-likes-this", earned);
+  }
+});
 
 test("Eight players get distinct single frames and four-panel sets, with shared frames opt-in", async () => {
   for (const [count, shared] of [[1, false], [4, false], [4, true]]) {

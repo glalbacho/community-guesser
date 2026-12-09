@@ -1,4 +1,4 @@
-import {EPISODES, secureRandomInt, json, configFrom, eligible, chooseFrames, shuffled,
+import {EPISODES, berlinDate, secureRandomInt, json, configFrom, eligible, chooseFrames, shuffled,
   makeOrderingRound, correctOrdering, timelineSolution} from "./engine.js";
 import {randomNickname, MAX_NICKNAME_LENGTH, normalizeNickname} from "./nicknames.js";
 import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame} from "./meme-battle.js";
@@ -6,11 +6,14 @@ import {MemeError,beginMemeRound,tickMeme,memeAction,publicMeme,allowedMemeFrame
 import {DRAWING_MODES,createDrawingGame,advanceDrawing,drawingTask,drawingResults,submitDrawing} from "./drawing-game.js";
 import {DRAWING_TTL, validDrawing, setupDrawingStorage, writeDrawing, drawingMatchStorage, cleanupDrawings} from "./drawing-storage.js";
 
-import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,completeClockTurn,expireClock,publicClock} from "./on-the-clock.js";
+import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,completeClockTurn,
+  clockWinnerReachedLowTime,expireClock,publicClock} from "./on-the-clock.js";
 import {prepareSpeedResult} from "./speed-ratings.js";
 import {isPublicProfileId} from "./accounts.js";
 import {deletionStatus, visibleAccount} from "./deletion-state.js";
 import {recordProfileAttempts, setupProfileStats} from "./profile-stats.js";
+import {INSPECTOR, INSPECTOR_ROUNDS, isTimelineBadgeFormat, LEONARD_LIKES_THIS, prepareCorrectModeGuess,
+  recordLobbyBadges, SECOND_CHANGCE, setupProfileBadges} from "./profile-badges.js";
 
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
 const isClock=s=>s.mode==="onTheClock";
@@ -227,10 +230,14 @@ function finish(s,at){
 function completeSpeedRound(s,winner){
   const {answer:episode,order}=roundAnswer(s,s.index);
   (s.speedHistory??=[]).push({number:s.index+1,episode,...(order?{order}:{}),winner:winner?.id??null,winnerName:winner?.name??null});
+  for(const p of s.players)if(p!==winner)delete p.timelineStreak;
 }
 function completeSurvivalRound(s,at){
   const active=survivors(s);
-  for(const p of active)if(!p.survivalCorrect)p.lives--;
+  for(const p of active)if(!p.survivalCorrect){
+    p.lives--;
+    delete p.timelineStreak;
+  }
   const tiebreak=active.length>1&&survivors(s).length===0;
   if(tiebreak)for(const p of active)p.lives=1;
   s.last={...roundAnswer(s,s.index),number:s.index+1,tiebreak};
@@ -316,6 +323,7 @@ function start(s,at){
     delete p.survivalCorrect;
     delete p.reveal;
     delete p.solved;
+    delete p.timelineStreak;
     p.lives=s.mode==="survival"&&!p.left?settings.survivalLives:0;
   }
   s.settings=settings;s.speedHistory=[];s.survivalHistory=[];
@@ -493,7 +501,7 @@ async function perform(db,input,at,upload,account,schemaDb){
     const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
     const oldMeme=s.meme,oldMemePhase=oldMeme?.phase;
     let changed=false,extra={},drawingWrite;
-    const profileAttempts=[];
+    const profileAttempts=[],correctModeGuesses=[],awards=[];
     const recordAttempt=(player,mode,correct,episode=null)=>{
       if(player?.accountId)profileAttempts.push({accountId:player.accountId,mode:"multi:"+mode,correct,episode});
     };
@@ -612,11 +620,19 @@ async function perform(db,input,at,upload,account,schemaDb){
             "Choose an episode from the list.");
           correct=input.guess===entry.episode;
         }
-        if(!skip)recordAttempt(p,isRankedSpeed(s)?"rankedSpeed":s.mode,correct,entry.timeline?null:entry.episode);
+        const statMode=isRankedSpeed(s)?"rankedSpeed":s.mode;
+        if(!skip)recordAttempt(p,statMode,correct,entry.timeline?null:entry.episode);
         if(correct&&config?.features.hideSolved)(p.solved??=[]).push(entry.episode);
         if(s.mode==="survival"){
           requireThat(p.lives>0,"You have been eliminated.",409);
           requireThat(p.survivalCorrect===undefined,"You have already submitted a guess.",409);
+        }
+        if(correct&&p.accountId)correctModeGuesses.push({accountId:p.accountId,mode:"multi:"+statMode});
+        if(p.accountId&&isTimelineBadgeFormat(config?.format)){
+          p.timelineStreak=correct?(p.timelineStreak??0)+1:0;
+          if(p.timelineStreak===INSPECTOR_ROUNDS)awards.push({accountId:p.accountId,badge:INSPECTOR});
+        }
+        if(s.mode==="survival"){
           p.survivalCorrect=correct;
           tick(s,at);
           changed=true;break;
@@ -671,16 +687,23 @@ async function perform(db,input,at,upload,account,schemaDb){
       }
     }
     if(!changed)return snapshot(row,p,at,extra);
+    if(isClock(s)&&oldPhase==="playing"&&s.phase==="finished"){
+      const winner=s.players.find(player=>player.id===s.winners[0]);
+      if(winner?.accountId&&clockWinnerReachedLowTime(s.clock,winner.id,at))
+        awards.push({accountId:winner.accountId,badge:SECOND_CHANGCE});
+    }
+    if(oldMeme&&oldMemePhase!=="review"&&oldMeme.phase==="review"){
+      for(const entry of oldMeme.entries){
+        const author=s.players.find(player=>player.id===entry.author);
+        if(entry.unanimous&&author?.accountId)awards.push({accountId:author.accountId,badge:LEONARD_LIKES_THIS});
+      }
+    }
     const storage=[];
     let rankedResult;
     if(oldPhase==="playing"&&s.phase==="finished"&&isRankedSpeed(s)&&!s.rankedAborted){
       rankedResult=await prepareSpeedResult(db,s);
       s.rankedResult=rankedResult.entries;
     }
-    // Both the lobby and the rating snapshot must still be current at commit time.
-    const update=db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=MAX(updated_at,?) WHERE code=? AND version=?"+
-      (rankedResult?" AND (SELECT COALESCE(MAX(sequence),0) FROM cg_speed_matches)=?":""))
-      .bind(JSON.stringify(s),at,code,row.version,...(rankedResult?[rankedResult.revision]:[]));
     const discard=isDrawing(s)&&oldMatch&&(s.phase==="waiting"||s.phase==="closed");
     const renew=isDrawing(s)&&oldPhase==="playing"&&s.drawing&&s.drawing.step!==oldStep;
     if(drawingWrite||discard||renew){
@@ -692,8 +715,12 @@ async function perform(db,input,at,upload,account,schemaDb){
     if(s.drawing?.step>oldStep){
       for(const chain of s.drawing.chains){
         for(const entry of chain.history.slice(oldStep)){
-          if(entry.value&&(s.mode!=="drawGuess"||entry.kind==="guess"))
-            recordAttempt(s.players.find(player=>player.id===entry.author),s.mode,entry.correct);
+          if(entry.value&&(s.mode!=="drawGuess"||entry.kind==="guess")){
+            const author=s.players.find(player=>player.id===entry.author);
+            recordAttempt(author,s.mode,entry.correct);
+            if(s.mode==="drawGuess"&&entry.correct&&author?.accountId)
+              correctModeGuesses.push({accountId:author.accountId,mode:"multi:drawGuess"});
+          }
         }
       }
     }
@@ -701,6 +728,12 @@ async function perform(db,input,at,upload,account,schemaDb){
       for(const entry of oldMeme.entries)
         recordAttempt(s.players.find(player=>player.id===entry.author),s.mode);
     }
+    const trackBadges=awards.length>0||correctModeGuesses.length>0;
+    if(trackBadges)s.badgeAction=crypto.randomUUID();
+    // Both the lobby and the rating snapshot must still be current at commit time.
+    const update=db.prepare("UPDATE cg_mp_rooms SET state=?,version=version+1,updated_at=MAX(updated_at,?) WHERE code=? AND version=?"+
+      (rankedResult?" AND (SELECT COALESCE(MAX(sequence),0) FROM cg_speed_matches)=?":""))
+      .bind(JSON.stringify(s),at,code,row.version,...(rankedResult?[rankedResult.revision]:[]));
     const writes=[...storage,update];
     if(profileAttempts.length){
       await setupProfileStats(schemaDb);
@@ -708,6 +741,17 @@ async function perform(db,input,at,upload,account,schemaDb){
     }
     // A ranked action can add at most one guess, preserving the changes() check for ratings.
     if(rankedResult)writes.push(...rankedResult.statements);
+    if(trackBadges){
+      const guard={sql:"EXISTS (SELECT 1 FROM cg_mp_rooms WHERE code=? AND json_extract(state,'$.badgeAction')=?)",
+        args:[code,s.badgeAction]};
+      const day=berlinDate(at);
+      for(const guess of correctModeGuesses)
+        writes.push(...await prepareCorrectModeGuess(db,guess,day,guard,schemaDb));
+      if(awards.length){
+        await setupProfileBadges(schemaDb);
+        writes.push(recordLobbyBadges(db,awards,guard));
+      }
+    }
     const saved=writes.length===1?await update.run():(await db.batch(writes))[storage.length];
     if(saved.meta?.changes!==1)continue;
     row.version++;
