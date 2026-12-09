@@ -87,3 +87,12 @@
 .players-result-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
 .players-result-arrow{color:#afdccb}
 .profile-back-links{display:flex;flex-wrap:wrap;gap:12px}
+
+.public-profile-streets-behind{border-color:#a27368;background:#49332e;color:#ffd2c5}
+.profile-stats-link{display:inline-block;margin-top:12px}
+.profile-stats-detail>section+section{margin-top:24px}
+.profile-stats-table{width:100%;margin-top:10px;border-collapse:collapse;font-size:clamp(12px,2.6vw,14px)}
+.profile-stats-table :is(th,td){padding:9px clamp(4px,1.5vw,12px);border-bottom:1px solid #45566b;text-align:right;font-variant-numeric:tabular-nums}
+.profile-stats-table th:first-child{text-align:left}
+.profile-stats-table thead th{background:#283440;color:#dce7f5}
+.profile-stats-table tbody th{font-weight:550}

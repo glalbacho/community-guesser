@@ -84,6 +84,11 @@ test("Ranked Speed uses fixed rules, gates images, and persists one group result
   assert.equal(speed.matches[0].opponents[0].profileId,profiles[0].profileId);
   assert.equal(speed.history.length,1);
   assert.ok(speed.matches[0].opponents.every(row=>!Object.hasOwn(row,"account_id")));
+  const details=await publicProfile({env:{DB:db},
+    request:new Request("https://example.test/api/public-profile?id="+profiles[3].profileId+"&view=stats")});
+  assert.equal(details.status,200);
+  const {stats}=await details.json();
+  assert.deepEqual(stats.multiplayer.filter(row=>row.attempts),[{label:"Ranked Speed",attempts:1,correct:1}]);
 });
 
 test("Concurrent ranked finishes use the latest Elo and countdown cancellations award no rating",async()=>{

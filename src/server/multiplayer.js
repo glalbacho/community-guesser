@@ -10,6 +10,7 @@ import {startClock,clockPlayer,clockFrameIndex,clockCanWatch,startClockTurn,comp
 import {prepareSpeedResult} from "./speed-ratings.js";
 import {isPublicProfileId} from "./accounts.js";
 import {deletionStatus, visibleAccount} from "./deletion-state.js";
+import {recordProfileAttempts, setupProfileStats} from "./profile-stats.js";
 
 const isDrawing=s=>DRAWING_MODES.includes(s.mode);
 const isClock=s=>s.mode==="onTheClock";
@@ -471,7 +472,7 @@ function drawingAction(s, p, input, upload, at) {
   tick(s,at);
   return upload&&{...upload,id:value,author:p.id,step:task.step};
 }
-async function perform(db,input,at,upload,account){
+async function perform(db,input,at,upload,account,schemaDb){
   requireThat(input&&typeof input==="object"&&!Array.isArray(input),"Invalid request.");
   requireThat(["create","join","list","state","mode","settings","drawing-reveal","start","clock-ready","guess","skip","reveal","reset","leave","meme-draft","meme-submit","meme-reroll","meme-vote","meme-favorite","drawing-draft","drawing-submit"].includes(input.action),"Invalid action.");
   if(input.action==="create")return create(db,input,at,account);
@@ -490,7 +491,12 @@ async function perform(db,input,at,upload,account){
     if(input.action==="join"&&isRankedSpeed(s))
       requireThat(account||p?.accountId,"Sign in with a verified account to join this ranked lobby.",403);
     const oldMatch=s.match,oldPhase=s.phase,oldStep=s.drawing?.step;
+    const oldMeme=s.meme,oldMemePhase=oldMeme?.phase;
     let changed=false,extra={},drawingWrite;
+    const profileAttempts=[];
+    const recordAttempt=(player,mode,correct)=>{
+      if(player?.accountId)profileAttempts.push({accountId:player.accountId,mode:"multi:"+mode,correct});
+    };
     if(input.action==="join"&&!p){
       requireThat(s.phase==="waiting","This game has already started. Wait for the next lobby.",409);
       requireThat(!s.challengeAccounts||s.challengeAccounts.includes(account?.id),"This Speed challenge is for the invited account.",403);
@@ -606,6 +612,7 @@ async function perform(db,input,at,upload,account){
             "Choose an episode from the list.");
           correct=input.guess===entry.episode;
         }
+        if(!skip)recordAttempt(p,isRankedSpeed(s)?"rankedSpeed":s.mode,correct);
         if(correct&&config?.features.hideSolved)(p.solved??=[]).push(entry.episode);
         if(s.mode==="survival"){
           requireThat(p.lives>0,"You have been eliminated.",409);
@@ -682,19 +689,37 @@ async function perform(db,input,at,upload,account){
       if(drawingWrite)storage.push(writeDrawing(db,code,s.match,row.version,drawingWrite,at));
       if(discard||renew)storage.push(drawingMatchStorage(db,code,oldMatch,row.version,discard?null:at+DRAWING_TTL));
     }
-    const saved=rankedResult?(await db.batch([update,...rankedResult.statements]))[0]
-      :storage.length?(await db.batch([...storage,update])).at(-1):await update.run();
+    if(s.drawing?.step>oldStep){
+      for(const chain of s.drawing.chains){
+        for(const entry of chain.history.slice(oldStep)){
+          if(entry.value&&(s.mode!=="drawGuess"||entry.kind==="guess"))
+            recordAttempt(s.players.find(player=>player.id===entry.author),s.mode,entry.correct);
+        }
+      }
+    }
+    if(oldMemePhase==="create"&&oldMeme.phase!=="create"){
+      for(const entry of oldMeme.entries)
+        recordAttempt(s.players.find(player=>player.id===entry.author),s.mode);
+    }
+    const writes=[...storage,update];
+    if(profileAttempts.length){
+      await setupProfileStats(schemaDb);
+      writes.push(recordProfileAttempts(db,profileAttempts));
+    }
+    // A ranked action can add at most one guess, preserving the changes() check for ratings.
+    if(rankedResult)writes.push(...rankedResult.statements);
+    const saved=writes.length===1?await update.run():(await db.batch(writes))[storage.length];
     if(saved.meta?.changes!==1)continue;
     row.version++;
     return snapshot(row,p,at,extra);
   }
   throw new GameError("The lobby is busy. Please try again.",409);
 }
-export async function multiplayerAction(db,input,at=Date.now(),upload=null,account=null){
+export async function multiplayerAction(db,input,at=Date.now(),upload=null,account=null,schemaDb=db){
   try{
     await setupMultiplayer(db);
     if(upload)requireThat(validDrawing(upload.bytes,upload.mime),"Invalid drawing image.");
-    return json(await perform(db,input,at,upload,account));
+    return json(await perform(db,input,at,upload,account,schemaDb));
   }catch(error){
     if(error instanceof GameError||error instanceof MemeError)return json({error:error.message},error.status);
     throw error;

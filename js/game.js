@@ -50,6 +50,7 @@
   const featuredOne110Status = $("highscores-one110-status"), featuredOne110Finishers = $("highscores-one110-finishers");
   const profileView=$("profile-view"), profileTitle=$("public-profile-title"), profileStatus=$("public-profile-status");
   const profileHeader=$("public-profile-header");
+  const profileStatsView=$("profile-stats-view");
   const profileOne110=$("public-profile-one110"), profileRecords=$("public-profile-records"), profileScores=$("public-profile-scores");
   let profileFetchVersion=0,viewedProfileId=null,viewedProfileRef=null;
   const playersView=$("players-view");
@@ -1473,6 +1474,7 @@
     profileOne110.hidden=!data.one110;
     $("public-profile-halfway").hidden=!data.badges?.halfwayThrough;
     $("public-profile-streets-ahead").hidden=!data.badges?.streetsAhead;
+    $("public-profile-streets-behind").hidden=!data.badges?.streetsBehind;
     $("profile-speed-challenge").hidden=data.owner;
 
     const {stats}=data;
@@ -1483,10 +1485,11 @@
       const {missed,attempts}=stats.nemesis;
       $("public-profile-nemesis-misses").textContent=`Missed ${missed.toLocaleString()} of ${attempts.toLocaleString()} times`;
     }
-    $("public-profile-stats").hidden=!stats?.attempts&&!data.owner;
+    $("public-profile-stats").hidden=!stats;
+    $("public-profile-stats-link").href="#/profile/"+encodeURIComponent(data.profileSlug||data.profileId)+"/stats";
     $("public-profile-stats-values").hidden=!stats?.attempts;
     $("public-profile-stats-note").textContent=!stats?.attempts
-      ? "Play a solo episode-guessing game to see your stats here."
+      ? "Play Classic on Normal or above, One Life, 110, Only End Tag or No End Tag to build these stats."
       : data.owner&&!data.shareStats ? "Only you can see these stats." : "";
     if(stats?.attempts){
       $("public-profile-attempts").textContent=stats.attempts.toLocaleString();
@@ -1514,46 +1517,97 @@
       list.appendChild(item);
     }
   }
-  async function fetchPublicProfile(reference,token){
+  function showProfileModeRows(id,rows){
+    const body=$(id);
+    body.replaceChildren();
+    for(const {label,attempts,correct,inSummary} of rows){
+      const row=document.createElement("tr"),name=document.createElement("th");
+      name.scope="row";
+      name.textContent=inSummary?label+" ★":label;
+      row.append(name);
+      const accuracy=correct!==null&&attempts?Math.round(100*correct/attempts)+"%":"—";
+      for(const value of [attempts.toLocaleString(),correct?.toLocaleString()??"—",accuracy]){
+        const cell=document.createElement("td");
+        cell.textContent=value;
+        row.append(cell);
+      }
+      body.append(row);
+    }
+  }
+  function showProfileModeStats(data,reference){
+    $("profile-stats-player").textContent=data.nickname;
+    $("profile-stats-player").hidden=false;
+    $("profile-stats-back").href="#/profile/"+encodeURIComponent(reference);
+    if(!data.stats){
+      $("profile-stats-status").textContent="This player keeps their stats private.";
+      return;
+    }
+    const {solo,multiplayer,legacy}=data.stats;
+    showProfileModeRows("profile-stats-solo-rows",solo);
+    showProfileModeRows("profile-stats-multiplayer-rows",multiplayer);
+    $("profile-stats-privacy").hidden=data.shareStats;
+    const legacyNote=$("profile-stats-legacy");
+    legacyNote.hidden=!legacy.attempts;
+    legacyNote.textContent=legacy.attempts
+      ? `${legacy.attempts.toLocaleString()} earlier solo guesses · ${legacy.correct.toLocaleString()} correct. These guesses were recorded without a mode.`
+      : "";
+    $("profile-stats-status").textContent="";
+    $("profile-stats-content").hidden=false;
+  }
+  async function fetchPublicProfile(reference,token,detailed){
     const headers=token?{Authorization:"Bearer "+token}:{};
-    const response=await fetch("/api/public-profile?ref="+encodeURIComponent(reference),{cache:"no-store",headers});
+    const params=new URLSearchParams({ref:reference});
+    if(detailed)params.set("view","stats");
+    const response=await fetch("/api/public-profile?"+params,{cache:"no-store",headers});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Profile unavailable.");
     return data;
   }
   async function loadPublicProfile(reference){
-    const version=++profileFetchVersion;
+    const version=++profileFetchVersion,view=activeView,detailed=view==="profile-stats";
+    const current=()=>version===profileFetchVersion&&activeView===view;
+    const status=detailed?$("profile-stats-status"):profileStatus;
     viewedProfileId=null;
     viewedProfileRef=reference;
-    profileHeader.hidden=true;
-    profileStatus.textContent="Loading profile…";
-    $("public-profile-content").hidden=true;
-    profileScores.replaceChildren();
+    if(detailed){
+      $("profile-stats-back").href=reference?"#/profile/"+encodeURIComponent(reference):"#/players";
+      $("profile-stats-player").hidden=true;
+      $("profile-stats-content").hidden=true;
+    }else{
+      profileHeader.hidden=true;
+      $("public-profile-content").hidden=true;
+      profileScores.replaceChildren();
+    }
+    status.textContent=detailed?"Loading stats…":"Loading profile…";
     try{
       const token=await playStatsToken(reference);
-      if(version!==profileFetchVersion||activeView!=="profile")return;
-      let data=await fetchPublicProfile(reference,token);
-      if(version!==profileFetchVersion||activeView!=="profile")return;
+      if(!current())return;
+      let data=await fetchPublicProfile(reference,token,detailed);
+      if(!current())return;
       if(!token&&data.profileId){
         const ownerToken=await playStatsToken(data.profileId);
-        if(version!==profileFetchVersion||activeView!=="profile")return;
-        if(ownerToken)data=await fetchPublicProfile(data.profileId,ownerToken);
+        if(!current())return;
+        if(ownerToken)data=await fetchPublicProfile(data.profileId,ownerToken,detailed);
       }
-      if(version!==profileFetchVersion||activeView!=="profile")return;
+      if(!current())return;
       viewedProfileId=data.profileId;
       viewedProfileRef=data.profileSlug;
-      if(data.profileSlug)setRoute("/profile/"+encodeURIComponent(data.profileSlug),{replace:true});
-      showPublicProfile(data);
-      profileHeader.hidden=false;
-      profileStatus.textContent="";
-      document.dispatchEvent(new CustomEvent("community:profile-viewed"));
+      const canonical=data.profileSlug||data.profileId;
+      setRoute("/profile/"+encodeURIComponent(canonical)+(detailed?"/stats":""),{replace:true});
+      if(detailed){
+        showProfileModeStats(data,canonical);
+      }else{
+        showPublicProfile(data);
+        profileHeader.hidden=false;
+        status.textContent="";
+        document.dispatchEvent(new CustomEvent("community:profile-viewed"));
+      }
     }catch(error){
-      if(version===profileFetchVersion&&activeView==="profile")
-        profileStatus.textContent=error.message||"Profile unavailable.";
+      if(current())status.textContent=error.message||"Profile unavailable.";
     }
   }
   function refreshViewedProfile(event){
-    if(activeView!=="profile")return;
+    if(activeView!=="profile"&&activeView!=="profile-stats")return;
     const {profileId,previousProfileId,profileSlug,previousProfileSlug}=event.detail;
     const affected=[profileId,previousProfileId,profileSlug,previousProfileSlug].filter(Boolean);
     if(affected.includes(viewedProfileId)||affected.includes(viewedProfileRef))
@@ -1595,6 +1649,7 @@
     gameView.hidden=view!=="game";
     highscoresView.hidden=view!=="highscores";
     profileView.hidden=view!=="profile";
+    profileStatsView.hidden=view!=="profile-stats";
     optionsView.hidden=view!=="options";
     memeView.hidden=view!=="meme";
     if(multiplayerView)multiplayerView.hidden=view!=="multiplayer";
@@ -1603,11 +1658,11 @@
     openMenu(false);
     const lobbyCode=window.location.hash.match(/^#\/multiplayer\/([A-HJ-NP-Z2-9]{6})$/i)?.[1].toUpperCase();
     const route=view==="game"?gameRoute():view==="multiplayer"?"/multiplayer"+(lobbyCode?"/"+lobbyCode:"")
-      :view==="profile"?"/profile/"+encodeURIComponent(detail):view==="players"&&detail==="all"?"/players/all":"/"+view;
+      :view==="profile"||view==="profile-stats"?"/profile/"+encodeURIComponent(detail)+(view==="profile-stats"?"/stats":""):view==="players"&&detail==="all"?"/players/all":"/"+view;
     setRoute(route);
     document.dispatchEvent(new CustomEvent("community:multiplayer-view",{detail:{active:view==="multiplayer",code:lobbyCode||""}}));
     if(view==="highscores")loadAllHighscores();
-    if(view==="profile")loadPublicProfile(detail);
+    if(view==="profile"||view==="profile-stats")loadPublicProfile(detail);
     if(view==="players"){
       if(detail==="all")playersInput.value="";
       searchPlayers(detail==="all"?1:0);
@@ -1621,7 +1676,7 @@
     if(name==="profile"){
       let reference="";
       try{reference=decodeURIComponent(parts[1]||"");}catch(_){}
-      navigateTo("profile",reference);
+      navigateTo(parts[2]==="stats"?"profile-stats":"profile",reference);
       return;
     }
     if(name==="highscores"||name==="options"||name==="meme"||name==="multiplayer"||name==="players"){
@@ -1649,6 +1704,7 @@
     highscoresFetchVersion++;
     gameView.hidden=false;highscoresView.hidden=true;optionsView.hidden=true;memeView.hidden=true;
     profileView.hidden=true;
+    profileStatsView.hidden=true;
     if(playersView)playersView.hidden=true;
     cancelPlayerSearch();
     if(multiplayerView)multiplayerView.hidden=true;

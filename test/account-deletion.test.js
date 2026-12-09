@@ -70,6 +70,8 @@ test("Purge retries Firebase failures and removes only the overdue account and l
   await db.prepare("INSERT INTO cg_profile_badges(account_id,badge) VALUES (?,?)").bind(user.id,"test-badge").run();
   await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed) VALUES (?,?,?,?)")
     .bind(user.id,"S01E01",2,1).run();
+  await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed,mode,answer_episode) VALUES (?,?,?,?,?,?)")
+    .bind(user.id,"solo:classic:normal/S01E01",2,1,"solo:classic:normal","S01E01").run();
   await db.prepare("INSERT INTO cg_speed_ratings(account_id,rating,peak,games,wins,draws,losses) VALUES (?, ?, ?, 1, 1, 0, 0)")
     .bind(user.id,1516,1516).run();
   await db.prepare("CREATE TABLE cg_mp_rooms(code TEXT PRIMARY KEY, version INTEGER, state TEXT)").run();

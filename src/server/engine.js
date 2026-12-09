@@ -1,5 +1,5 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
-import {recordProfileGuess, setupProfileStats} from "./profile-stats.js";
+import {recordProfileAttempts, setupProfileStats, soloStatMode} from "./profile-stats.js";
 import {recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
@@ -208,9 +208,8 @@ export async function persist(db,row,profileGuess,badgeAward) {
     .bind(JSON.stringify(row.state),now(),row.id,row.version);
   const statements=[update];
   if(profileGuess){
-    const {accountId,episode,correct}=profileGuess;
     await setupProfileStats(db);
-    statements.push(recordProfileGuess(db,accountId,episode,correct));
+    statements.push(recordProfileAttempts(db,[profileGuess]));
   }
   if(badgeAward){
     await setupProfileBadges(db);
@@ -452,7 +451,8 @@ export async function action(db,payload,accountId=null) {
       s.finished=true;
       s.score=correct?7-s.guesses.length:0;
     }
-    if(!await persist(db,row))return json({error:"Please retry."},409);
+    const profileGuess=accountId?{accountId,mode:soloStatMode(c),episode:s.current.episode,correct}:null;
+    if(!await persist(db,row,profileGuess))return json({error:"Please retry."},409);
     return json({...publicState(s),correct,hints,
       ...(s.finished?{answer:s.current.episode}:{})});
   }
@@ -492,8 +492,8 @@ export async function action(db,payload,accountId=null) {
     await makeRound(db,s);
     autoAdvanced=true;
   }
-  const profileGuess=accountId && completedEpisode && c.challenge!=="daily" && !ordering(c)
-    ?{accountId,episode:completedEpisode,correct}:null;
+  const profileGuess=accountId
+    ?{accountId,mode:soloStatMode(c),episode:ordering(c)?null:completedEpisode,correct}:null;
   const badges=c.challenge==="daily"?[]:trackProfileStreak(s,accountId,correct);
   if(!await persist(db,row,profileGuess,badges.length?{accountId,badges}:null))
     return json({error:"Please retry."},409);

@@ -1,9 +1,11 @@
 import {oncePerDatabase} from "./schema.js";
+import {readSoloGuessCount} from "./profile-stats.js";
 
 const HALFWAY = "halfway-through";
 const STREETS_AHEAD = "streets-ahead";
 const HALFWAY_GUESSES = 55;
 const STREETS_AHEAD_GUESSES = 50;
+const STREETS_BEHIND_GUESSES = 4000;
 const ONE110 = "challenge:one110";
 const PROGRESSIVE = "challenge:progressive";
 const SINGLE_POINT_MODES = [
@@ -68,6 +70,7 @@ const backfillProfileBadges = oncePerDatabase(async db => {
 
 export async function readProfileBadges(db,accountId,{scores,one110}) {
   await backfillProfileBadges(db);
+  const guesses=await readSoloGuessCount(db,accountId);
   const {results}=await db.prepare("SELECT badge FROM cg_profile_badges WHERE account_id=?").bind(accountId).all();
   const earned=new Set(results.map(row=>row.badge));
   const inferred=[];
@@ -80,5 +83,7 @@ export async function readProfileBadges(db,accountId,{scores,one110}) {
     await recordProfileBadges(db,accountId,missing).run();
     for (const badge of missing) earned.add(badge);
   }
-  return {halfwayThrough:earned.has(HALFWAY),streetsAhead:earned.has(STREETS_AHEAD)};
+  const streetsAhead=earned.has(STREETS_AHEAD);
+  const streetsBehind=!streetsAhead&&guesses>=STREETS_BEHIND_GUESSES;
+  return {halfwayThrough:earned.has(HALFWAY),streetsAhead,streetsBehind};
 }

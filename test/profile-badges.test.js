@@ -30,20 +30,20 @@ test("A signed-in One Life run awards the 50 and 55 milestones immediately and p
   const {session}=await start(db,{challenge:"one110"});
   const status=async()=>((await view(db,profileId)).badges);
   for(let i=0;i<49;i++)await answer(db,session,"one-life");
-  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:false});
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:false,streetsBehind:false});
 
   const {state}=await load(db,session);
   const request={action:"guess",session,guess:state.current.episode,autoNext:true};
   const results=await Promise.all([action(db,request,"one-life"),action(db,request,"one-life")]);
   assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
-  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:true});
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:true,streetsBehind:false});
   for(let i=0;i<5;i++)await answer(db,session,"one-life");
-  assert.deepEqual(await status(),{halfwayThrough:true,streetsAhead:true});
+  assert.deepEqual(await status(),{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
   assert.equal((await view(db,profileId)).one110,false);
 
   assert.equal((await answer(db,session,"one-life",false)).finished,true);
   await db.prepare("DELETE FROM cg_sessions WHERE id=?").bind(session).run();
-  assert.deepEqual(await status(),{halfwayThrough:true,streetsAhead:true});
+  assert.deepEqual(await status(),{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
 });
 
 test("Streets Ahead counts consecutive correct rounds, regardless of earlier points and misses",async()=>{
@@ -58,9 +58,9 @@ test("Streets Ahead counts consecutive correct rounds, regardless of earlier poi
   await answer(db,session,"custom-run",false);
   assert.equal((await action(db,{action:"next",session})).status,200);
   for(let i=0;i<49;i++)await answer(db,session,"custom-run");
-  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:false});
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:false,streetsBehind:false});
   await answer(db,session,"custom-run");
-  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:true});
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:true,streetsBehind:false});
 });
 
 test("Historical records and the owner-confirmed 55 are kept against account identities",async()=>{
@@ -84,13 +84,34 @@ test("Historical records and the owner-confirmed 55 are kept against account ide
   await db.prepare("INSERT INTO cg_one110_finishers(session_id,name,created_at,profile_id) VALUES (?,?,?,?)")
     .bind("old-one110",full.nickname,Date.now(),full.profileId).run();
 
-  assert.deepEqual((await view(db,stableId)).badges,{halfwayThrough:true,streetsAhead:true});
+  assert.deepEqual((await view(db,stableId)).badges,{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
   await db.prepare("DELETE FROM cg_leaderboard WHERE profile_id=?").bind(half.profileId).run();
-  assert.deepEqual((await view(db,namesake.profileId)).badges,{halfwayThrough:false,streetsAhead:false});
-  assert.deepEqual((await view(db,half.profileId)).badges,{halfwayThrough:true,streetsAhead:true});
-  assert.deepEqual((await view(db,streak.profileId)).badges,{halfwayThrough:false,streetsAhead:true});
-  assert.deepEqual((await view(db,progressive.profileId)).badges,{halfwayThrough:false,streetsAhead:false});
+  assert.deepEqual((await view(db,namesake.profileId)).badges,{halfwayThrough:false,streetsAhead:false,streetsBehind:false});
+  assert.deepEqual((await view(db,half.profileId)).badges,{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
+  assert.deepEqual((await view(db,streak.profileId)).badges,{halfwayThrough:false,streetsAhead:true,streetsBehind:false});
+  assert.deepEqual((await view(db,progressive.profileId)).badges,{halfwayThrough:false,streetsAhead:false,streetsBehind:false});
   const finisher=await view(db,full.profileId);
   assert.equal(finisher.one110,true);
-  assert.deepEqual(finisher.badges,{halfwayThrough:true,streetsAhead:true});
+  assert.deepEqual(finisher.badges,{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
+});
+
+
+test("Streets Behind starts at 4,000 solo guesses and disappears on a 50-round streak",async()=>{
+  const db=database();
+  await setup(db);
+  await db.prepare(`CREATE TABLE cg_profile_episode_stats (
+    account_id TEXT NOT NULL, episode TEXT NOT NULL, correct INTEGER NOT NULL,
+    missed INTEGER NOT NULL, PRIMARY KEY (account_id,episode)
+  ) WITHOUT ROWID`).run();
+  const accountId="regular-player";
+  const {profileId}=await saveProfile(db,accountId,"Regular Player");
+  await db.prepare("INSERT INTO cg_profile_episode_stats(account_id,episode,correct,missed) VALUES (?,?,?,?)")
+    .bind(accountId,EPISODES[0],2999,1000).run();
+  const status=async()=>(await view(db,profileId)).badges;
+  assert.equal((await status()).streetsBehind,false);
+  const {session}=await start(db,{challenge:"classic",mode:"easy"});
+  await answer(db,session,accountId);
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:false,streetsBehind:true});
+  for(let i=1;i<50;i++)await answer(db,session,accountId);
+  assert.deepEqual(await status(),{halfwayThrough:false,streetsAhead:true,streetsBehind:false});
 });

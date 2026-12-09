@@ -2,7 +2,7 @@ import {AccountError, setupProfiles, verifiedAccountId} from "../../src/server/a
 import {json} from "../../src/server/engine.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 import {setupFinishers} from "../../src/server/rankings-db.js";
-import {readProfileStats} from "../../src/server/profile-stats.js";
+import {readProfileModeStats,readProfileStats} from "../../src/server/profile-stats.js";
 import {readClaimedScores} from "../../src/server/ranking-claims.js";
 import {readSpeedProfile} from "../../src/server/speed-ratings.js";
 import {readProfileBadges} from "../../src/server/profile-badges.js";
@@ -22,16 +22,20 @@ export async function onRequest({request, env}) {
     if (!profile) return json({error: "Profile not found."}, 404);
     const id=profile.public_id;
     const [named]=await withProfileSlugs(env.DB,[profile]);
-    await setupFinishers(env.DB);
-    const records = await env.DB.prepare(`SELECT mode, MAX(score) AS score FROM cg_leaderboard
-      WHERE profile_id=? GROUP BY mode ORDER BY mode`).bind(id).all();
-    const finisher = await env.DB.prepare("SELECT 1 AS completed FROM cg_one110_finishers WHERE profile_id=? LIMIT 1").bind(id).first();
     let owner = false;
     if (request.headers.has("Authorization")) {
       try { owner = await verifiedAccountId(request) === profile.account_id; }
       catch (error) { if (!(error instanceof AccountError)) throw error; }
     }
     const shareStats = profile.share_stats === "1";
+    if (params.get("view")==="stats") {
+      const stats=owner||shareStats ? await readProfileModeStats(env.DB,profile.account_id) : null;
+      return json({nickname:profile.nickname,profileId:id,profileSlug:named.profile_slug,stats,owner,shareStats});
+    }
+    await setupFinishers(env.DB);
+    const records = await env.DB.prepare(`SELECT mode, MAX(score) AS score FROM cg_leaderboard
+      WHERE profile_id=? GROUP BY mode ORDER BY mode`).bind(id).all();
+    const finisher = await env.DB.prepare("SELECT 1 AS completed FROM cg_one110_finishers WHERE profile_id=? LIMIT 1").bind(id).first();
     const stats = owner || shareStats ? await readProfileStats(env.DB, profile.account_id) : null;
     const claimedScores = await readClaimedScores(env.DB, id);
     const speed = await readSpeedProfile(env.DB, profile.account_id);

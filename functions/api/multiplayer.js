@@ -43,7 +43,7 @@ export async function onRequest({request, env}) {
     const bytes = binary ? await boundedBody(request, MAX_DRAWING_BYTES) : null;
     if (binary && !bytes) return json({error: "Drawing too large."}, 413);
     const account = joining && request.headers.has("Authorization") ? await lobbyAccount(db, request) : null;
-    return await multiplayerAction(db, input, Date.now(), binary ? {bytes, mime} : null, account);
+    return await multiplayerAction(db, input, Date.now(), binary ? {bytes, mime} : null, account, env.DB);
   } catch (error) {
     if (error instanceof AccountError) return json({error: error.message}, error.status);
     if (error instanceof SyntaxError) return json({error: "Invalid JSON."}, 400);
