@@ -66,6 +66,7 @@ function createDb() {
             for(let i=scores.length-1;i>=0;i--)if(scores[i].mode===mode&&!keep.includes(scores[i]))scores.splice(i,1);
             return {meta:{changes:1}};
           }
+          if(sql.startsWith("INSERT INTO cg_personal_high_scores"))return {meta:{changes:0}};
           if(sql.startsWith("DELETE FROM cg_sessions WHERE id IN"))return {meta:{changes:0}};
           throw new Error("Unhandled run: "+sql);
         }};

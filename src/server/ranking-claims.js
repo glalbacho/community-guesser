@@ -4,7 +4,7 @@ import {oncePerDatabase} from "./schema.js";
 export const ONE110_MODE = "challenge:one110";
 const CLAIM_LIFETIME = 24 * 60 * 60 * 1000;
 
-const setupClaims = oncePerDatabase(async db => {
+export const setupClaims = oncePerDatabase(async db => {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS cg_ranking_claims (
       code_hash TEXT PRIMARY KEY NOT NULL,

@@ -59,6 +59,7 @@ let loadingProfile = false;
 let enteringClaimCode = false;
 let redeemingScore = false;
 let canDelete=false, deletionDeadline=null, confirmingDeletion=false, recoveryUser=null;
+let lastSoloAccountId=null;
 
 const continuation = new URL("/", location.origin);
 continuation.searchParams.set("account", "1");
@@ -154,6 +155,11 @@ function render() {
     : user ? "Set a nickname to play with your account" : "Playing as a guest";
   for (const button of openButtons) button.textContent = user ? "Account" : "Sign in";
   updatePublicProfileEdit();
+  const soloAccountId=user?.emailVerified&&!pending&&!recovering?user.uid:null;
+  if(soloAccountId!==lastSoloAccountId){
+    lastSoloAccountId=soloAccountId;
+    document.dispatchEvent(new CustomEvent("community:solo-account",{detail:{signedIn:soloAccountId!==null}}));
+  }
 }
 
 function updatePublicProfileEdit() {

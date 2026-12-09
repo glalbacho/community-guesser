@@ -322,10 +322,12 @@
   let timelineDragging = null, timelineRevealed = false, timelineRevealVersion = 0;
   let timelineMotionAnimations = [];
   let sessionId = null, remoteBusy = false, hasBooted = false;
+  let accountHighScores=false,highScoreAccountVersion=0;
   let communityleHints = {}, communityleCompleted = false;
   const sessionStoreKey = () => "community-guesser-session-v2:" + boardKey();
   const cooldownSessionKey="community-guesser-cooldown-session-v1";
   const sharesCooldown=()=>challenge!=="daily"&&challenge!=="communityle";
+  const showsHighScore=()=>challenge!=="daily"&&challenge!=="communityle"&&(challenge!=="custom"||customStarted);
   function gameSettings() {
     return {challenge,mode,lives:customLives,
       seasons:customSeasons.slice(),format:customFormat,features:{...customFeatures,noEndTags:customNoEndTags}};
@@ -333,9 +335,12 @@
   async function requestGame(action, details={}) {
     const body=JSON.stringify({action,session:sessionId,...details});
     const headers={"content-type":"application/json"};
-    if(action==="guess"&&challenge!=="daily"&&challenge!=="communityle"){
+    if(action==="highScore"||action==="guess"&&showsHighScore()){
+      const accountVersion=highScoreAccountVersion;
       const token=await playStatsToken();
+      if(accountVersion!==highScoreAccountVersion)throw new Error("Your account changed. Please retry.");
       if(token)headers.Authorization="Bearer "+token;
+      else if(accountHighScores)throw new Error("Could not verify your account. Please retry.");
     }
     const response=await fetch("/api/game",{
       method:"POST",headers,
@@ -344,7 +349,7 @@
     let value;
     try { value=await response.json(); }
     catch(_) { throw new Error("Secure game API not available. This site must be deployed on Cloudflare Pages with Functions enabled."); }
-    if(!response.ok)throw new Error(value.error||"The game server is unavailable.");
+    if(!response.ok)throw Object.assign(new Error(value.error||"The game server is unavailable."),{restartGame:value.restartGame===true});
     return value;
   }
   async function playStatsToken(profileId){
@@ -361,6 +366,7 @@
   retryGame.addEventListener("click",async()=>{
     if(!failedOperation||remoteBusy)return;
     const operation=failedOperation;
+    const accountVersion=highScoreAccountVersion;
     failedOperation=null;
     retryGame.hidden=true;
     if(operation.kind==="round"&&operation.action==="next"&&sessionId){
@@ -369,7 +375,7 @@
       remoteBusy=true;
       try{
         const state=await requestGame("state");
-        if(!state.awaitingNext){applyServerRound(state);return;}
+        if(!state.awaitingNext){applyServerRound(state,accountVersion);return;}
       }catch(_){/* Retry the original operation below. */}
       finally{remoteBusy=false;}
     }
@@ -379,7 +385,8 @@
         const state=await requestGame("state");
         if(state.answered!==operation.answered||
           state.guesses?.length!==operation.guesses){
-          applyServerRound(state);
+          applyServerRound(state,accountVersion);
+          void refreshAccountHighScore();
           feedback.textContent="Connection restored. Your previous answer was saved.";
           return;
         }
@@ -642,13 +649,45 @@
       return Number.isFinite(Number(saved)) && Number(saved) > 0 ? Math.floor(Number(saved)) : 0;
     } catch (_) { return 0; }
   }
-  function setHigh() {
+  function showAccountHighScore(value){
+    high=Math.max(high,value);
+    highEl.textContent=String(high);
+  }
+  function setHigh(data,accountVersion) {
+    if(accountVersion!==highScoreAccountVersion)return;
+    if(accountHighScores){
+      if(Number.isInteger(data.accountScore))showAccountHighScore(data.accountScore);
+      return;
+    }
+    if(data.accountRun)return;
     if (score > high) {
       high = score;
       highEl.textContent = String(high);
       try { localStorage.setItem(modeHighKey(), String(high)); } catch (_) {}
     }
   }
+  function resetHighScore(){
+    high=accountHighScores?0:loadHigh();
+    highEl.textContent=accountHighScores?"…":String(high);
+  }
+  async function refreshAccountHighScore(){
+    if(!accountHighScores||!hasBooted||!showsHighScore())return;
+    const version=epoch,accountVersion=highScoreAccountVersion;
+    const current=()=>version===epoch&&accountVersion===highScoreAccountVersion;
+    try{
+      const {highScore}=await requestGame("highScore",{settings:gameSettings()});
+      if(current()&&Number.isInteger(highScore))showAccountHighScore(highScore);
+    }catch(_){
+      if(current()&&highEl.textContent==="…")highEl.textContent="—";
+    }
+  }
+  document.addEventListener("community:solo-account",event=>{
+    accountHighScores=event.detail.signedIn;
+    highScoreAccountVersion++;
+    resetHighScore();
+    void refreshAccountHighScore();
+  });
+  document.addEventListener("community:ranking-claimed",refreshAccountHighScore);
   // Both daily challenges switch at 06:00 Europe/Berlin, regardless of
   // the player's device timezone and automatically across CET/CEST.
   const berlinClock = new Intl.DateTimeFormat("en-GB", {
@@ -2082,13 +2121,13 @@
       b.setAttribute("aria-current", active ? "page" : "false");
     });
   }
-  function applyServerRound(data) {
+  function applyServerRound(data,accountVersion) {
     closeMemePicker();cancelStandaloneMemeDrag();
     sessionId=data.session;
     if(typeof data.submitted==="boolean")boardAlreadySubmitted=data.submitted;
     try { localStorage.setItem(sessionStoreKey(),sessionId);if(sharesCooldown())localStorage.setItem(cooldownSessionKey,sessionId); }catch(_){}
     score=data.score;answered=data.answered;lives=data.lives;
-    scoreEl.textContent=String(score);setHigh();
+    scoreEl.textContent=String(score);setHigh(data,accountVersion);
     revealStage=data.stage||1;
     communityleHints=Object.fromEntries((data.guesses||[]).map(g=>[g.id,g.hints]));
     communityleHistory=(data.guesses||[]).map(g=>g.id);
@@ -2147,7 +2186,7 @@
     }
   }
   async function loadServerRound(action,extra={}) {
-    const version=epoch;
+    const version=epoch,accountVersion=highScoreAccountVersion;
     remoteBusy=true;input.disabled=true;button.disabled=true;
     timelineSubmit.disabled=true;
     fourChoices.querySelectorAll("button").forEach(b=>b.disabled=true);
@@ -2158,7 +2197,7 @@
       if(version!==epoch)return;
       feedback.textContent="";
       input.disabled=false;button.disabled=false;timelineSubmit.disabled=false;
-      applyServerRound(response);
+      applyServerRound(response,accountVersion);
       // The input was disabled while loading. Restore focus after the
       // new screenshot arrives, for keyboard-driven replays and Next.
       if(focusInputAfterReplay){
@@ -2211,7 +2250,7 @@
     feedback.classList.remove("is-wrong","is-correct");feedback.textContent="";
     closeSuggestions();
     scoreEl.textContent="0";
-    high=loadHigh();highEl.textContent=String(high);
+    resetHighScore();
     updateShell();
     if(focusAfterReplay)window.scrollTo({top:0,behavior:"instant"});
     loadedDailyDate=(challenge==="daily"||challenge==="communityle")?dailyDate():null;
@@ -2223,6 +2262,7 @@
     }
     const useResume=!hasBooted||challenge==="daily"||challenge==="communityle";
     hasBooted=true;
+    void refreshAccountHighScore();
     let resume=null;
     if(useResume)try{resume=localStorage.getItem(sessionStoreKey());}catch(_){}
     let previousSession=null;
@@ -3091,7 +3131,7 @@
         return;
       }
     }
-    const version=epoch;
+    const version=epoch,accountVersion=highScoreAccountVersion;
     let startedNextRound=false;
     remoteBusy=true;button.disabled=true;timelineSubmit.disabled=true;
     fourChoices.querySelectorAll("button").forEach(b=>b.disabled=true);
@@ -3107,7 +3147,7 @@
         solvedEpisodes=new Set(result.solvedEpisodes);
       // Re-enable round advancement after the acknowledged server response.
       remoteBusy=false;
-      scoreEl.textContent=String(score);setHigh();
+      scoreEl.textContent=String(score);setHigh(result,accountVersion);
       currentRound.id=result.answer||null;
       if(isTimeline()){
         currentRound.timelineSolution=result.timelineSolution||[];
@@ -3121,7 +3161,7 @@
         selected=null;input.value="";currentFrame=0;
         closeSuggestions();
         textAnswer.classList.remove("replay-only");
-        applyServerRound(result);
+        applyServerRound(result,accountVersion);
         feedback.textContent="Correct! Score: "+score;
         if(autoFocusInput&&!gameOver&&!textAnswer.hidden)input.focus();
         return;
@@ -3196,6 +3236,7 @@
       finishGame("Game over! "+explanation+" · Final score: "+score+".",score);
     }catch(error){
       if(version===epoch){
+        if(error.restartGame){resetGame(true);return;}
         failedOperation={kind:"guess",value,answered,
           guesses:communityleHistory.length};
         showServerFailure(error);
@@ -3306,5 +3347,8 @@
       if(!document.hidden)refreshDailyAtBoundary();
     });
   if(typeof window.addEventListener==="function")
-    window.addEventListener("focus",refreshDailyAtBoundary);
+    window.addEventListener("focus",()=>{
+      refreshDailyAtBoundary();
+      if(activeView==="game")void refreshAccountHighScore();
+    });
 })();

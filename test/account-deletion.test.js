@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "./helpers/d1-sqlite.js";
-import {accountRecentlyDeleted, DELETION_WINDOW, deletionStatus, setupDeletion} from "../src/server/deletion-state.js";
+import {accountRecentlyDeleted, DELETION_WINDOW, deletionHash, deletionStatus, setupDeletion} from "../src/server/deletion-state.js";
 import {purgeExpiredAccounts, restoreAccount, retireAccountLobbies, scheduleDeletion, validRecovery} from "../src/server/account-deletion.js";
 import {readProfile, saveProfile} from "../src/server/accounts.js";
 import {setup as setupGame} from "../src/server/engine.js";
@@ -9,6 +9,7 @@ import {setupFinishers} from "../src/server/rankings-db.js";
 import {setupProfileBadges} from "../src/server/profile-badges.js";
 import {setupProfileStats} from "../src/server/profile-stats.js";
 import {readSpeedProfile} from "../src/server/speed-ratings.js";
+import {setupPersonalHighScores} from "../src/server/personal-high-scores.js";
 import {onRequest as viewProfile} from "../functions/api/public-profile.js";
 import {onRequest as searchPlayers} from "../functions/api/player-search.js";
 import {onRequest as rankings} from "../functions/api/leaderboard.js";
@@ -61,6 +62,11 @@ test("Purge retries Firebase failures and removes only the overdue account and l
   await setupProfileStats(db);
   await setupProfileBadges(db);
   await readSpeedProfile(db,user.id);
+  await setupPersonalHighScores(db);
+  const noProfile={id:"no-profile",email:"no-profile@example.test"};
+  const insertHigh=db.prepare("INSERT INTO cg_personal_high_scores(account_id,mode,score,fingerprint) VALUES (?,?,?,?)");
+  await insertHigh.bind(user.id,"classic:normal",12,null).run();
+  await insertHigh.bind(noProfile.id,"classic:normal",5,await deletionHash(noProfile.id)).run();
   const now=Date.now();
   const session=crypto.randomUUID();
   await db.prepare("INSERT INTO cg_sessions(id,mode,state,updated_at) VALUES (?,?,?,?)")
@@ -83,6 +89,7 @@ test("Purge retries Firebase failures and removes only the overdue account and l
 
   await workerReady(db,now);
   const deadline=await scheduleDeletion(db,user,()=>{},{now});
+  await scheduleDeletion(db,noProfile,()=>{},{now});
   await retireAccountLobbies(db,user.id);
   const waiting=JSON.parse((await db.prepare("SELECT state FROM cg_mp_rooms").first()).state);
   assert.equal(waiting.rankedAborted,true);
@@ -93,10 +100,11 @@ test("Purge retries Firebase failures and removes only the overdue account and l
   assert.ok(await db.prepare("SELECT id FROM cg_sessions WHERE id=?").bind(session).first());
   const firebaseCalls=[];
   await purgeExpiredAccounts(db,id=>{firebaseCalls.push(id);},deadline+1);
-  assert.deepEqual(firebaseCalls,[user.id]);
+  assert.deepEqual(firebaseCalls.sort(),[noProfile.id,user.id]);
   for(const [table,column,value] of [
     ["cg_profiles","account_id",user.id],["cg_profile_badges","account_id",user.id],
     ["cg_profile_episode_stats","account_id",user.id],["cg_speed_ratings","account_id",user.id],
+    ["cg_personal_high_scores","account_id",user.id],["cg_personal_high_scores","account_id",noProfile.id],
     ["cg_sessions","id",session],["cg_leaderboard","profile_id",profile.profileId],
     ["cg_account_deletions","account_id",user.id]
   ]){

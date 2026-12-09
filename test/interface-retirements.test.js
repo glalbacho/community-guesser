@@ -47,7 +47,7 @@ test("Custom Game tracks its own score but cannot display or claim website ranki
   assert.doesNotMatch(publicGroups,/custom:/);
   assert.doesNotMatch(game,/Custom Game · saved settings/);
   assert.match(game,/function modeHighKey\(\)/);
-  assert.match(game,/function setHigh\(\)/);
+  assert.match(game,/function setHigh\(/);
 });
 
 

@@ -1,6 +1,7 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
 import {recordProfileAttempts, setupProfileStats, soloStatMode} from "./profile-stats.js";
 import {recordProfileBadges, setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
+import {prepareGameHighScore} from "./personal-high-scores.js";
 
 export const EPISODES = Object.keys(COMMUNITY_FRAME_NUMBERS).sort();
 const EPISODE_SET = new Set(EPISODES);
@@ -203,7 +204,7 @@ export async function load(db,id) {
   if(!row)return null;
   return {...row, state:JSON.parse(row.state)};
 }
-export async function persist(db,row,profileGuess,badgeAward) {
+export async function persist(db,row,profileGuess,badgeAward,saveHighScore=false) {
   const update=db.prepare("UPDATE cg_sessions SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?")
     .bind(JSON.stringify(row.state),now(),row.id,row.version);
   const statements=[update];
@@ -215,6 +216,7 @@ export async function persist(db,row,profileGuess,badgeAward) {
     await setupProfileBadges(db);
     statements.push(recordProfileBadges(db,badgeAward.accountId,badgeAward.badges,true));
   }
+  if(saveHighScore)statements.push(await prepareGameHighScore(db,row));
   const changed=statements.length===1?await update.run():(await db.batch(statements))[0];
   if(changed.meta?.changes!==1)return false;
   row.version++;
@@ -339,6 +341,7 @@ export function publicState(s) {
   const current=s.current;
   const result={
     session:s.id,mode:s.mode,challenge:s.config.challenge,score:s.score,lives:s.lives,
+    ...(s.ownerAccountId?{accountRun:true}:{}),
     answered:s.answered,finished:s.finished,awaitingNext:s.awaitingNext,
     lastCorrect:s.awaitingNext?s.history.at(-1)?.correct:null,stage:s.stage||1,
     history:s.config.challenge==="daily" ? s.history.map(h=>({
@@ -436,6 +439,8 @@ export async function action(db,payload,accountId=null) {
   }
   if(payload.action!=="guess")return json({error:"Unsupported action."},400);
   if(s.awaitingNext||!s.current)return json({error:"Complete or advance the current round first."},409);
+  if(accountId&&s.ownerAccountId&&s.ownerAccountId!==accountId)
+    return json({error:"Start a new game after switching accounts.",restartGame:true},409);
   if(accountId&&!s.ownerAccountId)s.ownerAccountId=accountId;
   // Inactivity is measured from the last actual play, not a stale page view.
   if(s.cooldownAt&&now()-s.cooldownAt>=COOLDOWN_TIMEOUT)s.cooldown=[];
@@ -495,8 +500,10 @@ export async function action(db,payload,accountId=null) {
   const profileGuess=accountId
     ?{accountId,mode:soloStatMode(c),episode:ordering(c)?null:completedEpisode,correct}:null;
   const badges=c.challenge==="daily"?[]:trackProfileStreak(s,accountId,correct);
-  if(!await persist(db,row,profileGuess,badges.length?{accountId,badges}:null))
+  const saveHighScore=Boolean(accountId&&s.ownerAccountId===accountId&&correct&&c.challenge!=="daily");
+  if(!await persist(db,row,profileGuess,badges.length?{accountId,badges}:null,saveHighScore))
     return json({error:"Please retry."},409);
   return json({...publicState(s),correct,answer:completedEpisode,autoAdvanced,
+    ...(saveHighScore?{accountScore:s.score}:{}),
     ...(s.current.timeline?{timelineSolution:timelineSolution(s)}:{})});
 }

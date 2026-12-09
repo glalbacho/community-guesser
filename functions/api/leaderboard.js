@@ -6,6 +6,7 @@ import {profileLink, rankingIdentity, setupLeaderboard} from "../../src/server/r
 import {existingRankingClaim, prepareRankingClaim, rankingClaimHash} from "../../src/server/ranking-claims.js";
 import {visibleProfile} from "../../src/server/deletion-state.js";
 import {profileSlugsById} from "../../src/server/profile-routes.js";
+import {preserveRankedHighScores, setupPersonalHighScores} from "../../src/server/personal-high-scores.js";
 
 const allowedMode=mode=>typeof mode==="string"&&(
   /^classic:(easy|normal|hard|impossible)$/.test(mode)||
@@ -69,6 +70,7 @@ export async function onRequest({request,env}){
       return json({error:"At least 1 verified point is required."},400);
     const createdAt=Date.now();
     const {statements,receipt}=await prepareRankingClaim(env.DB,hash,session.id,input.mode,score,createdAt);
+    await setupPersonalHighScores(env.DB);
     // Keep insertion, the session claim, the guest receipt and the Top 3 cutoff in one transaction.
     const [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO cg_leaderboard (mode,name,score,created_at,profile_id)
@@ -79,6 +81,7 @@ export async function onRequest({request,env}){
       env.DB.prepare("UPDATE cg_sessions SET submitted=1 WHERE id=? AND version=? AND submitted=0 AND changes()=1")
         .bind(session.id,session.version),
       ...statements,
+      preserveRankedHighScores(env.DB,input.mode),
       env.DB.prepare("DELETE FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+
         " AND id NOT IN (SELECT id FROM cg_leaderboard WHERE mode=? AND "+visibleEntry+" ORDER BY score DESC,created_at ASC,id ASC LIMIT 3)")
         .bind(input.mode,input.mode)

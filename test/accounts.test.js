@@ -12,6 +12,7 @@ import {onRequest as publicProfileApi} from "../functions/api/public-profile.js"
 import {onRequest as rankingClaimApi} from "../functions/api/ranking-claim.js";
 import {onRequest as gameApi} from "../functions/api/game.js";
 import {EPISODES, load, setup, start} from "../src/server/engine.js";
+import {setupFinishers} from "../src/server/rankings-db.js";
 
 const originalFetch = globalThis.fetch;
 const {privateKey, publicKey} = await generateKeyPair("RS256", {extractable: true});
@@ -35,12 +36,12 @@ const sign = (overrides = {}) => new SignJWT({
   email: "private@example.test", ...overrides
 }).setProtectedHeader({alg: "RS256", kid: publicJwk.kid}).sign(privateKey);
 
-function call(handler, db, path, {token, method = "GET", data} = {}) {
+function call(handler, db, path, {token, ip, method = "GET", data} = {}) {
   return handler({
     env: {DB: db},
     request: new Request("https://example.test/api/" + path, {
       method,
-      headers: token ? {Authorization: "Bearer " + token} : {},
+      headers: {...(token?{Authorization:"Bearer "+token}:{}),...(ip?{"CF-Connecting-IP":ip}:{})},
       body: data === undefined ? undefined : JSON.stringify(data)
     })
   });
@@ -48,6 +49,70 @@ function call(handler, db, path, {token, method = "GET", data} = {}) {
 const profile = (db, token, nickname) => call(profileApi, db, "profile",
   nickname === undefined ? {token} : {token, method: "PUT", data: {nickname}});
 const multiplayer = (db, data, token) => call(multiplayerApi, db, "multiplayer", {method: "POST", data, token});
+
+test("Account high scores are private, mode-specific and saved only by verified scoring guesses",async()=>{
+  const db=database();
+  const token=await sign(),other=await sign({sub:"account-b"});
+  const settings={challenge:"classic",mode:"hard"};
+  const game=(data,token,ip)=>call(gameApi,db,"game",{method:"POST",data,token,ip});
+  const record=async (settings,token,ip)=>(await (await game({action:"highScore",settings,score:999},token,ip)).json()).highScore;
+  assert.equal((await game({action:"highScore",settings})).status,401);
+  assert.equal(await record(settings,token,"192.0.2.10"),0);
+
+  const {session}=await (await game({action:"start",settings})).json();
+  const first=(await load(db,session)).state.current.episode;
+  const guest=await (await game({action:"guess",session,guess:first,autoNext:true})).json();
+  assert.equal(guest.score,1);
+  assert.equal(guest.accountScore,undefined);
+  assert.equal(await record(settings,token,"192.0.2.11"),0);
+
+  const current=(await load(db,session)).state.current.episode;
+  const scored={action:"guess",session,guess:current,autoNext:true,score:999};
+  const responses=await Promise.all([game(scored,token),game(scored,token)]);
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  assert.equal((await responses.find(response=>response.ok).json()).accountScore,2);
+  assert.equal(await record(settings,token,"192.0.2.12"),2);
+  assert.equal(await record({...settings,mode:"normal"},token),0);
+  assert.equal(await record(settings,other),0);
+  const inherited=await game({...scored,guess:(await load(db,session)).state.current.episode},other);
+  assert.equal(inherited.status,409);
+  assert.equal((await inherited.json()).restartGame,true);
+  assert.equal(await record(settings,other),0);
+
+  const fresh=await (await game({action:"start",settings})).json();
+  const guess=(await load(db,fresh.session)).state.current.episode;
+  assert.equal((await (await game({action:"guess",session:fresh.session,guess},token)).json()).accountScore,1);
+  assert.equal(await record(settings,token,"192.0.2.13"),2);
+});
+
+test("Historical account rankings seed personal high scores and survive Top 3 displacement",async()=>{
+  const db=database();
+  const token=await sign();
+  const {profile:player}=await (await profile(db,token,"Ranked Player")).json();
+  await setupFinishers(db);
+  const insert=(mode,score,profileId)=>db.prepare("INSERT INTO cg_leaderboard(mode,name,score,created_at,profile_id) VALUES (?,?,?,?,?)")
+    .bind(mode,"Historical",score,Date.now(),profileId).run();
+  await insert("classic:normal",7,player.profileId);
+  await insert("classic:normal",8,null);
+  await insert("classic:normal",9,null);
+  await db.prepare("INSERT INTO cg_one110_finishers(session_id,name,created_at,profile_id) VALUES (?,?,?,?)")
+    .bind("old-run","Ranked Player",Date.now(),player.profileId).run();
+  const record=async settings=>(await (await call(gameApi,db,"game",{method:"POST",token,data:{action:"highScore",settings}})).json()).highScore;
+  assert.equal(await record({challenge:"classic",mode:"normal"}),7);
+  assert.equal(await record({challenge:"one110"}),110);
+  await db.prepare("INSERT INTO cg_claimed_scores(profile_id,mode,score) VALUES (?,?,?)")
+    .bind(player.profileId,"classic:hard",6).run();
+  assert.equal(await record({challenge:"classic",mode:"hard"}),6);
+
+  await setup(db);
+  const id=crypto.randomUUID();
+  await db.prepare("INSERT INTO cg_sessions (id,mode,state,updated_at) VALUES (?,?,?,?)")
+    .bind(id,"classic:normal",JSON.stringify({score:10,finished:true}),Date.now()).run();
+  const response=await call(leaderboardApi,db,"leaderboard",{method:"POST",data:{mode:"classic:normal",session:id,name:"New Guest"}});
+  assert.equal(response.status,201);
+  assert.equal(await db.prepare("SELECT 1 FROM cg_leaderboard WHERE profile_id=?").bind(player.profileId).first(),null);
+  assert.equal(await record({challenge:"classic",mode:"normal"}),7);
+});
 
 test("Profiles require a signed, current token from the right project and a verified email", async () => {
   const db = database();
