@@ -26,7 +26,7 @@ export async function rankingIdentity(db, request, guestName) {
     return {name: profile.nickname, profileId: profile.profileId};
   }
 
-  const name = typeof guestName === "string" ? guestName.trim().replace(/\s+/g, " ") : "";
+  const name = typeof guestName === "string" ? guestName.normalize("NFC").trim().replace(/\s+/g, " ") : "";
   if (!/^[\p{L}\p{N} _.-]{1,20}$/u.test(name))
     throw new AccountError("Use a nickname of 1–20 letters, numbers, spaces, dots, underscores or hyphens.", 400);
   return {name, profileId: null};

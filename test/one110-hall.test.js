@@ -126,18 +126,18 @@ test("Exactly 110 correct episodes are required; winning registers once, with a 
   assert.equal(hidden.answered,110);
   assert.equal(new Set(hidden.seen).size,110);
   assert.equal((await post(db,game.session,"X".repeat(21))).status,400);
-  const accepted=await post(db,game.session,"Genuine Winner");
+  const accepted=await post(db,game.session,"Fa\u0308nno ÖÜß");
   assert.equal(accepted.status,201);
   const data=await accepted.json();
   assert.equal(data.accepted,true);
   assert.equal(data.total,1);
-  assert.equal(db.finishers[0].name,"Genuine Winner");
+  assert.equal(db.finishers[0].name,"Fänno ÖÜß");
   assert.equal((await post(db,game.session,"Duplicate")).status,409);
   const visible=await (await list(db,"?session="+game.session)).json();
   assert.equal(visible.eligible,true);
   assert.equal(visible.submitted,true);
   assert.equal(visible.entries.length,1);
-  assert.equal(visible.entries[0].name,"Genuine Winner");
+  assert.equal(visible.entries[0].name,"Fänno ÖÜß");
 });
 
 test("A forged perfect score without 110 correct results cannot register",async()=>{

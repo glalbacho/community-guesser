@@ -628,7 +628,7 @@
   boardForm.addEventListener("submit", event => {
     event.preventDefault();
     if (boardForm.hidden || !boardMode) return;
-    const name=boardName.value.trim();
+    const name=boardName.value.normalize("NFC").trim().replace(/\s+/g," ");
     if(!/^[\p{L}\p{N} _.-]{1,20}$/u.test(name)){
       boardModalError.textContent="Use 1–20 letters, numbers, spaces, dots, underscores or hyphens.";
       return;

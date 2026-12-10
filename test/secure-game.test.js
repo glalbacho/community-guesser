@@ -231,8 +231,9 @@ test("Leaderboard nicknames allow 1 to 20 characters and reject more",async()=>{
   assert.equal((await submit("X".repeat(21),session)).status,400);
   assert.equal((await submit("X".repeat(20),session)).status,201);
   const second=await finishWrong();
-  assert.equal((await submit("Y",second)).status,201);
+  assert.equal((await submit("Fa\u0308nno ÖÜß",second)).status,201);
   assert.equal(db.scores.length,2);
+  assert.ok(db.scores.some(row => row.name === "Fänno ÖÜß"));
 });
 
 

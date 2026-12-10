@@ -149,6 +149,19 @@ test("Profile creation and rename preserve a stable public ID separate from the 
   assert.deepEqual(await (await profile(db, first)).json(), renamed);
 });
 
+test("Profile nicknames preserve umlauts and normalize decomposed letters, including profile links", async () => {
+  const db = database();
+  const token = await sign();
+  const response = await profile(db, token, "Fa\u0308nno ÖÜß");
+  assert.equal(response.status, 200);
+  const {profile: saved} = await response.json();
+  assert.equal(saved.nickname, "Fänno ÖÜß");
+  assert.equal(saved.profileSlug, "Fänno ÖÜß");
+  const view = await call(publicProfileApi, db, "public-profile?ref=" + encodeURIComponent("Fa\u0308nno ÖÜß"));
+  assert.equal(view.status, 200);
+  assert.equal((await view.json()).nickname, saved.nickname);
+});
+
 test("Verified lobbies use the saved nickname and keep account IDs private while allowing guests", async () => {
   const db = database();
   const first = await sign();

@@ -24,7 +24,7 @@ export const CHARACTERS = [
 export const MAX_NICKNAME_LENGTH = 64;
 
 export function normalizeNickname(value) {
-  const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  const name = typeof value === "string" ? value.normalize("NFC").trim().replace(/\s+/g, " ") : "";
   return name.length <= MAX_NICKNAME_LENGTH && /^[\p{L}\p{N} _.'-]+$/u.test(name) ? name : "";
 }
 export const HECTOR = "Hector The Well-Endowed";

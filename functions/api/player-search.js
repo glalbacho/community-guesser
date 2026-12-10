@@ -9,7 +9,7 @@ const pageSize = 25;
 export async function onRequest({request, env}) {
   if (request.method !== "GET") return json({error: "Method not allowed."}, 405);
   const params = new URL(request.url).searchParams;
-  const query = (params.get("q") || "").trim();
+  const query = (params.get("q") || "").normalize("NFC").trim();
   const pageParam = params.get("page");
   const browsing = !params.has("q") && pageParam !== null;
   const page = Number(pageParam);

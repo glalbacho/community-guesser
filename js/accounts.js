@@ -404,7 +404,7 @@ profileForm.addEventListener("submit", event => {
     if (!user?.emailVerified) return;
     const version = ++profileVersion;
     const {profile:savedProfile} = await requestProfile(user, {
-      nickname: nicknameInput.value,
+      nickname: nicknameInput.value.normalize("NFC"),
       favoriteEpisode: favoriteEpisodeInput.value || null,
       shareStats: shareStatsInput.checked
     });
