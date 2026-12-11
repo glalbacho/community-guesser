@@ -22,6 +22,7 @@ const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
 const favoriteEpisodeInput = profileForm.elements.favoriteEpisode;
+const leastFavoriteEpisodeInput = profileForm.elements.leastFavoriteEpisode;
 const favoriteCharacterInput = profileForm.elements.favoriteCharacter;
 const shareStatsInput = profileForm.elements.shareStats;
 const publicProfileLink = $("account-public-profile");
@@ -52,6 +53,7 @@ for (const episode of window.COMMUNITY_EPISODES || []) {
   }
   seasons.get(season).append(new Option(`${episode.title} · ${episode.id}`, episode.id));
 }
+for (const group of seasons.values()) leastFavoriteEpisodeInput.append(group.cloneNode(true));
 const characterPriority = [
   "Jeffrey Winger", "Britta Perry", "Abed Nadir", "Annie Edison",
   "Troy Barnes", "Shirley Bennett", "Pierce Hawthorne", "Ben Chang", "Dean Pelton",
@@ -220,6 +222,7 @@ function openAccount(edit = false) {
   if (edit) {
     nicknameInput.value = profile?.nickname || "";
     favoriteEpisodeInput.value = profile?.favoriteEpisode || "";
+    leastFavoriteEpisodeInput.value = profile?.leastFavoriteEpisode || "";
     favoriteCharacterInput.value = profile?.favoriteCharacter || "";
     shareStatsInput.checked = profile?.shareStats ?? true;
   }
@@ -425,6 +428,7 @@ profileForm.addEventListener("submit", event => {
     const {profile:savedProfile} = await requestProfile(user, {
       nickname: nicknameInput.value.normalize("NFC"),
       favoriteEpisode: favoriteEpisodeInput.value || null,
+      leastFavoriteEpisode: leastFavoriteEpisodeInput.value || null,
       favoriteCharacter: favoriteCharacterInput.value || null,
       shareStats: shareStatsInput.checked
     });

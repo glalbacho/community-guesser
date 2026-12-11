@@ -265,6 +265,7 @@ test("Existing databases keep guest records and publish verified Account scores 
   const token=await sign();
   const {profile: migrated}=await (await profile(db,token)).json();
   assert.equal(migrated.favoriteCharacter, null);
+  assert.equal(migrated.leastFavoriteEpisode, null);
   const publicId=migrated.profileId;
   assert.match(publicId,/^[a-f0-9-]{36}$/);
   const seedGame=async (mode,state)=>{
@@ -299,7 +300,7 @@ test("Existing databases keep guest records and publish verified Account scores 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
   assert.deepEqual(publicData,{nickname:migrated.nickname,profileId:publicId,profileSlug:migrated.nickname,
     scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
-    favoriteEpisode:null,favoriteCharacter:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:false,streetsAhead:true,streetsBehind:false}});
+    favoriteEpisode:null,leastFavoriteEpisode:null,favoriteCharacter:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:false,streetsAhead:true,streetsBehind:false}});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
 });
@@ -393,11 +394,12 @@ test("Optional profile choices validate, persist through a rename and can be cle
   const db = database();
   const token = await sign();
   const save = data => call(profileApi, db, "profile", {token, method: "PUT", data: {nickname: "Abed", ...data}});
-  for (const invalid of [{favoriteEpisode: "S01E99"}, {favoriteCharacter: "Unknown"}, {favoriteCharacter: 1}, {shareStats: "false"}]) {
+  for (const invalid of [{favoriteEpisode: "S01E99"}, {leastFavoriteEpisode: "S01E99"}, {favoriteCharacter: "Unknown"}, {favoriteCharacter: 1}, {shareStats: "false"}]) {
     assert.equal((await save(invalid)).status, 400);
   }
-  const {profile: created} = await (await save({favoriteEpisode: "S03E04", favoriteCharacter: "Abed Nadir", shareStats: true})).json();
+  const {profile: created} = await (await save({favoriteEpisode: "S03E04", leastFavoriteEpisode: "S04E03", favoriteCharacter: "Abed Nadir", shareStats: true})).json();
   assert.equal(created.favoriteCharacter, "Abed Nadir");
+  assert.equal(created.leastFavoriteEpisode, "S04E03");
   const {profile: current} = await (await profile(db, token)).json();
   assert.equal(current.favoriteCharacter, "Abed Nadir");
   const {profile: renamed} = await (await profile(db, token, "Troy and Abed")).json();
@@ -405,12 +407,15 @@ test("Optional profile choices validate, persist through a rename and can be cle
   const publicView = () => call(publicProfileApi, db, "public-profile?id=" + created.profileId);
   const visible = await (await publicView()).json();
   assert.equal(visible.favoriteEpisode, "S03E04");
+  assert.equal(visible.leastFavoriteEpisode, "S04E03");
   assert.equal(visible.favoriteCharacter, "Abed Nadir");
   await save({favoriteEpisode: null, shareStats: false});
   assert.equal((await (await publicView()).json()).favoriteCharacter, "Abed Nadir");
-  await save({favoriteCharacter: null});
+  assert.equal((await (await publicView()).json()).leastFavoriteEpisode, "S04E03");
+  await save({favoriteCharacter: null, leastFavoriteEpisode: null});
   const cleared = await (await publicView()).json();
   assert.equal(cleared.favoriteEpisode, null);
+  assert.equal(cleared.leastFavoriteEpisode, null);
   assert.equal(cleared.favoriteCharacter, null);
   assert.equal(cleared.stats, null);
 });

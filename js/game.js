@@ -1546,11 +1546,12 @@
 
     const {stats}=data;
     const hasFavorite=showProfileEpisode("favorite",data.favoriteEpisode);
+    const hasLeastFavorite=showProfileEpisode("least-favorite",data.leastFavoriteEpisode);
     const hasNemesis=showProfileEpisode("nemesis",stats?.nemesis?.episode);
     const hasFavoriteCharacter=Boolean(data.favoriteCharacter);
     $("public-profile-character").hidden=!hasFavoriteCharacter;
     $("public-profile-character-name").textContent=data.favoriteCharacter||"";
-    $("public-profile-episodes").hidden=!hasFavorite&&!hasFavoriteCharacter&&!hasNemesis;
+    $("public-profile-episodes").hidden=!hasFavorite&&!hasLeastFavorite&&!hasFavoriteCharacter&&!hasNemesis;
     if(hasNemesis){
       const {missed,attempts}=stats.nemesis;
       $("public-profile-nemesis-misses").textContent=`Missed ${missed.toLocaleString()} of ${attempts.toLocaleString()} times`;

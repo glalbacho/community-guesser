@@ -5,7 +5,7 @@ export const isPublicProfileId = value => typeof value === "string" &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
 
 const routeKey = name => name.normalize("NFC").toLowerCase().normalize("NFC");
-const profileRouteColumns = "cg_profiles.account_id,cg_profiles.public_id,cg_profiles.nickname,cg_profiles.favorite_episode,cg_profiles.favorite_character,cg_profiles.share_stats";
+const profileRouteColumns = "cg_profiles.account_id,cg_profiles.public_id,cg_profiles.nickname,cg_profiles.favorite_episode,cg_profiles.least_favorite_episode,cg_profiles.favorite_character,cg_profiles.share_stats";
 const visible = visibleAccount("cg_profiles.account_id");
 
 export const setupProfileRoutes = oncePerDatabase(async db => {

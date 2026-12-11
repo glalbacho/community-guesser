@@ -44,7 +44,7 @@ export async function onRequest({request, env}) {
     const one110 = Boolean(finisher);
     const badges = await readProfileBadges(env.DB,profile.account_id,{scores:[...records.results,...claimedScores],one110});
     return json({nickname: profile.nickname, profileId:id, profileSlug:named.profile_slug, scores: records.results, claimedScores, one110, badges,
-      favoriteEpisode: profile.favorite_episode, favoriteCharacter: profile.favorite_character, stats, owner, shareStats, ...(speed?{speed}:{})});
+      favoriteEpisode: profile.favorite_episode, leastFavoriteEpisode: profile.least_favorite_episode, favoriteCharacter: profile.favorite_character, stats, owner, shareStats, ...(speed?{speed}:{})});
   } catch (error) {
     console.error("Public profile API failed", error);
     return json({error: "Profiles are temporarily unavailable."}, 503);
