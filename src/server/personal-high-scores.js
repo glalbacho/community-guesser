@@ -21,19 +21,39 @@ export const setupPersonalHighScores=oncePerDatabase(async db=>{
   ]);
 });
 
-export async function prepareGameHighScore(db,row) {
+export async function prepareGameHighScore(db,accountId,sessionId,mode,guessId) {
   await setupPersonalHighScores(db);
-  const {ownerAccountId,score}=row.state;
-  const fingerprint=await deletionHash(ownerAccountId);
-  // Read the committed session in the same batch. A stale guess cannot write
-  // a score that the session did not actually reach for this account.
+  const fingerprint=await deletionHash(accountId);
+  // Use the server's stored score. Live guesses must match the exact accepted update.
   return db.prepare(`INSERT INTO cg_personal_high_scores (account_id,mode,score,fingerprint)
-    SELECT ?,mode,?,? FROM cg_sessions WHERE id=? AND version=?
-      AND json_extract(state,'$.ownerAccountId')=? AND json_extract(state,'$.score')>=?
+    SELECT ?,mode,json_extract(state,'$.score'),? FROM cg_sessions
+    WHERE id=? AND mode=? AND json_extract(state,'$.ownerAccountId')=?
+      AND json_extract(state,'$.score')>0
+      AND json_extract(state,'$.badgeAction')=?
       AND NOT EXISTS (SELECT 1 FROM cg_deleted_accounts WHERE fingerprint=? AND expires_at>?)
     ON CONFLICT(account_id,mode) DO UPDATE SET score=excluded.score, fingerprint=excluded.fingerprint
     WHERE excluded.score>cg_personal_high_scores.score`)
-    .bind(ownerAccountId,score,fingerprint,row.id,row.version+1,ownerAccountId,score,fingerprint,Date.now());
+    .bind(accountId,fingerprint,sessionId,mode,accountId,guessId,fingerprint,Date.now());
+}
+
+const indexAccountRuns=oncePerDatabase(async db=>{
+  await db.prepare(`CREATE INDEX IF NOT EXISTS cg_sessions_account_score
+    ON cg_sessions(json_extract(state,'$.ownerAccountId'),mode,json_extract(state,'$.score') DESC)
+    WHERE json_extract(state,'$.ownerAccountId') IS NOT NULL AND json_extract(state,'$.score')>0`).run();
+});
+
+async function recoverPersonalHighScore(db,accountId,mode) {
+  await indexAccountRuns(db);
+  const fingerprint=await deletionHash(accountId);
+  // Recover runs that are still retained even after a new session replaces them in the browser.
+  await db.prepare(`INSERT INTO cg_personal_high_scores (account_id,mode,score,fingerprint)
+    SELECT ?,mode,json_extract(state,'$.score'),? FROM cg_sessions
+    WHERE json_extract(state,'$.ownerAccountId')=? AND mode=? AND json_extract(state,'$.score')>0
+      AND NOT EXISTS (SELECT 1 FROM cg_deleted_accounts WHERE fingerprint=? AND expires_at>?)
+    ORDER BY json_extract(state,'$.score') DESC LIMIT 1
+    ON CONFLICT(account_id,mode) DO UPDATE SET score=excluded.score, fingerprint=excluded.fingerprint
+    WHERE excluded.score>cg_personal_high_scores.score`)
+    .bind(accountId,fingerprint,accountId,mode,fingerprint,Date.now()).run();
 }
 
 export function preserveRankedHighScores(db,mode) {
@@ -48,6 +68,8 @@ export function preserveRankedHighScores(db,mode) {
 
 export async function readPersonalHighScore(db,accountId,mode,episodeCount) {
   await Promise.all([setupPersonalHighScores(db),setupFinishers(db),setupClaims(db)]);
+  if(!mode.startsWith("daily:")&&!mode.startsWith("communityle:"))
+    await recoverPersonalHighScore(db,accountId,mode);
   const row=await db.prepare(`WITH player AS (SELECT public_id FROM cg_profiles WHERE account_id=?)
     SELECT COALESCE(MAX(score),0) AS score FROM (
       SELECT score FROM cg_personal_high_scores WHERE account_id=? AND mode=?

@@ -26,21 +26,56 @@ test("Daily labels do not show Berlin or a reset hour",()=>{
   assert.match(engine,/timeZone:"Europe\/Berlin"/);
 });
 
-test("Daily guesses send the account token even when the game has no personal high score",async()=>{
+test("Solo starts wait for account restoration, and daily guesses also send the account token",async()=>{
   const source=game.slice(game.indexOf("  async function requestGame("),game.indexOf("  async function playStatsToken("));
-  const requestFor=new Function("fetch","playStatsToken","accountHighScores","highScoreAccountVersion",
-    "sessionId","showsHighScore",source+"return requestGame;");
+  const requestFor=new Function("fetch","window","accountHighScores","highScoreAccountVersion",
+    "sessionId","soloAccountReady",source+"return requestGame;");
   const requests=[];
   const fetch=async (url,options)=>{
     requests.push({url,...options});
     return {ok:true,json:async()=>({})};
   };
-  const signedIn=requestFor(fetch,async()=>"account-token",true,0,"daily-session",()=>false);
-  const guest=requestFor(fetch,async()=>null,false,0,"guest-session",()=>false);
+  const {promise,resolve}=Promise.withResolvers();
+  const accountWindow={COMMUNITY_ACCOUNT:{playStatsToken:async()=>"account-token"}};
+  const signedIn=requestFor(fetch,accountWindow,true,0,"daily-session",promise);
+  const guest=requestFor(fetch,{},false,0,"guest-session",Promise.resolve());
+  const start=signedIn("start",{settings:{challenge:"daily"}});
+  assert.equal(requests.length,0);
+  resolve();
+  await start;
   await signedIn("guess",{guess:"S01E01"});
   await guest("guess",{guess:"S01E01"});
   assert.equal(requests[0].headers.Authorization,"Bearer account-token");
-  assert.equal(requests[1].headers.Authorization,undefined);
+  assert.equal(requests[1].headers.Authorization,"Bearer account-token");
+  assert.equal(requests[2].headers.Authorization,undefined);
+});
+
+test("Only guests see or update the browser's saved Hard Mode high score",()=>{
+  const source=game.slice(game.indexOf("  function modeHighKey("),game.indexOf("  async function refreshAccountHighScore("));
+  const highScoreFor=new Function("localStorage","highEl","challenge","mode",`
+    let high, score, accountHighScores=null, highScoreAccountVersion=0;
+    ${source}
+    return {
+      reset(signedIn){accountHighScores=signedIn; resetHighScore();},
+      guess(points,data){score=points; setHigh(data,0);}
+    };
+  `);
+  const hardKey="community-guesser-high-score-hard";
+  const values=new Map([[hardKey,"12"]]);
+  const storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};
+  const display={textContent:""};
+  const high=highScoreFor(storage,display,"classic","hard");
+  high.reset(null);
+  assert.equal(display.textContent,"…");
+  high.reset(true);
+  high.guess(4,{accountScore:4});
+  assert.equal(display.textContent,"4");
+  assert.equal(values.get(hardKey),"12");
+  high.reset(false);
+  assert.equal(display.textContent,"12");
+  high.guess(13,{});
+  high.reset(false);
+  assert.equal(display.textContent,"13");
 });
 
 test("Hall of Fame no longer shows minimum point or mode-count captions",()=>{

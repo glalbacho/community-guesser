@@ -9,12 +9,14 @@ export async function onRequest({request,env}) {
   if(Number(request.headers.get("content-length"))>8192)return json({error:"Request too large."},413);
   try {
     const payload=await request.json();
+    if(!payload||typeof payload!=="object")return json({error:"Invalid request."},400);
     const limit=await rateLimit(env.DB,request,"game-api",300,300);
     if(limit)return limit;
     if(payload.action==="highScore"){
       const accountId=await requireActiveAccount(env.DB,await verifiedAccountId(request));
       let config;
       try{config=configFrom(payload.settings);}catch(error){return json({error:error.message},400);}
+      await setup(env.DB);
       return json({highScore:await readPersonalHighScore(env.DB,accountId,keyFor(config),EPISODES.length)});
     }
     if(payload.action==="start"){
@@ -26,12 +28,8 @@ export async function onRequest({request,env}) {
       if(sessionLimit)return sessionLimit;
     }
     await setup(env.DB);
-    let accountId=null;
-    if(payload.action==="guess"&&request.headers.has("Authorization")){
-      try{accountId=await verifiedAccountId(request);}
-      catch(error){if(!(error instanceof AccountError))throw error;}
-    }
-    if(accountId)await requireActiveAccount(env.DB,accountId);
+    const accountId=(payload.action==="start"||payload.action==="guess")&&request.headers.has("Authorization")
+      ?await requireActiveAccount(env.DB,await verifiedAccountId(request)):null;
     return await action(env.DB,payload,accountId);
   } catch(error) {
     if(error instanceof AccountError)return json({error:error.message},error.status);

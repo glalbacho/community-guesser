@@ -67,22 +67,50 @@ test("Account high scores are private, mode-specific and saved only by verified 
   assert.equal(await record(settings,token,"192.0.2.11"),0);
 
   const current=(await load(db,session)).state.current.episode;
-  const scored={action:"guess",session,guess:current,autoNext:true,score:999};
+  const scored={action:"guess",session,guess:current,score:999};
   const responses=await Promise.all([game(scored,token),game(scored,token)]);
   assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
   assert.equal((await responses.find(response=>response.ok).json()).accountScore,2);
+  const saved=await db.prepare("SELECT score FROM cg_personal_high_scores WHERE account_id=? AND mode=?")
+    .bind("account-a","classic:hard").first();
+  assert.equal(saved.score,2);
   assert.equal(await record(settings,token,"192.0.2.12"),2);
   assert.equal(await record({...settings,mode:"normal"},token),0);
   assert.equal(await record(settings,other),0);
+  assert.equal((await game({action:"next",session})).status,200);
   const inherited=await game({...scored,guess:(await load(db,session)).state.current.episode},other);
   assert.equal(inherited.status,409);
   assert.equal((await inherited.json()).restartGame,true);
   assert.equal(await record(settings,other),0);
 
-  const fresh=await (await game({action:"start",settings})).json();
+  const fresh=await (await game({action:"start",settings},token)).json();
+  assert.equal(fresh.accountRun,true);
   const guess=(await load(db,fresh.session)).state.current.episode;
+  assert.equal((await game({action:"guess",session:fresh.session,guess})).status,409);
+  assert.equal((await game({action:"guess",session:fresh.session,guess},"invalid")).status,401);
   assert.equal((await (await game({action:"guess",session:fresh.session,guess},token)).json()).accountScore,1);
   assert.equal(await record(settings,token,"192.0.2.13"),2);
+});
+
+test("A completed account run restores its missing high score on another device",async()=>{
+  const db=database();
+  const token=await sign(),other=await sign({sub:"account-b"});
+  const settings={challenge:"classic",mode:"hard"};
+  const game=(data,token,ip)=>call(gameApi,db,"game",{method:"POST",data,token,ip});
+  const {session}=await (await game({action:"start",settings},token)).json();
+  const {state}=await load(db,session);
+  state.score=12;
+  state.finished=true;
+  await db.prepare("UPDATE cg_sessions SET state=? WHERE id=?").bind(JSON.stringify(state),session).run();
+  const afterRefresh=await (await game({action:"start",settings,resume:session},token)).json();
+  assert.notEqual(afterRefresh.session,session);
+  assert.equal(afterRefresh.score,0);
+  const record=async (settings,token,ip)=>(await (await game({action:"highScore",settings,score:999},token,ip)).json()).highScore;
+  assert.equal(await record(settings,other),0);
+  assert.equal(await record({...settings,mode:"normal"},token),0);
+  assert.equal(await record(settings,token,"192.0.2.14"),12);
+  await db.prepare("DELETE FROM cg_sessions WHERE id=?").bind(session).run();
+  assert.equal(await record(settings,token,"192.0.2.15"),12);
 });
 
 test("Historical account rankings seed personal high scores and survive Top 3 displacement",async()=>{
@@ -392,7 +420,7 @@ test("Episode stats track accepted signed-in solo guesses once and respect profi
   assert.equal((await guess(await seed(), wrong)).status, 200);
   assert.equal((await guess(await seed(), answer)).status, 200);
   assert.equal((await guess(await seed(), wrong, null)).status, 200);
-  assert.equal((await guess(await seed(), wrong, "invalid")).status, 200);
+  assert.equal((await guess(await seed(), wrong, "invalid")).status, 401);
   assert.equal((await guess(await seed("daily"), wrong)).status, 200);
   assert.equal((await guess(await seed("communityle"), wrong)).status, 200);
 

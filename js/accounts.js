@@ -59,7 +59,7 @@ let loadingProfile = false;
 let enteringClaimCode = false;
 let redeemingScore = false;
 let canDelete=false, deletionDeadline=null, confirmingDeletion=false, recoveryUser=null;
-let lastSoloAccountId=null;
+let soloAuthReady = false, lastSoloAccountId;
 
 const continuation = new URL("/", location.origin);
 continuation.searchParams.set("account", "1");
@@ -156,7 +156,7 @@ function render() {
   for (const button of openButtons) button.textContent = user ? "Account" : "Sign in";
   updatePublicProfileEdit();
   const soloAccountId=user?.emailVerified&&!pending&&!recovering?user.uid:null;
-  if(soloAccountId!==lastSoloAccountId){
+  if(soloAuthReady&&soloAccountId!==lastSoloAccountId){
     lastSoloAccountId=soloAccountId;
     document.dispatchEvent(new CustomEvent("community:solo-account",{detail:{signedIn:soloAccountId!==null}}));
   }
@@ -504,7 +504,10 @@ onAuthStateChanged(auth, async user => {
       showMessage(friendlyError(error), true);
     }
   }
-  if (auth.currentUser === user) await loadProfile(user);
+  if (auth.currentUser === user) {
+    soloAuthReady = true;
+    await loadProfile(user);
+  }
 });
 
 window.COMMUNITY_ACCOUNT = {

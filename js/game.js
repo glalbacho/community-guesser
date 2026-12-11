@@ -323,7 +323,9 @@
   let timelineDragging = null, timelineRevealed = false, timelineRevealVersion = 0;
   let timelineMotionAnimations = [];
   let sessionId = null, remoteBusy = false, hasBooted = false;
-  let accountHighScores=false,highScoreAccountVersion=0;
+  let accountHighScores=null,highScoreAccountVersion=0;
+  let resolveSoloAccount;
+  const soloAccountReady=new Promise(resolve=>{resolveSoloAccount=resolve;});
   let communityleHints = {}, communityleCompleted = false;
   const sessionStoreKey = () => "community-guesser-session-v2:" + boardKey();
   const cooldownSessionKey="community-guesser-cooldown-session-v1";
@@ -336,12 +338,15 @@
   async function requestGame(action, details={}) {
     const body=JSON.stringify({action,session:sessionId,...details});
     const headers={"content-type":"application/json"};
-    if(action==="highScore"||action==="guess"){
+    if(action==="start"||action==="highScore"||action==="guess"){
+      await soloAccountReady;
       const accountVersion=highScoreAccountVersion;
-      const token=await playStatsToken();
-      if(accountVersion!==highScoreAccountVersion)throw new Error("Your account changed. Please retry.");
-      if(token)headers.Authorization="Bearer "+token;
-      else if(accountHighScores)throw new Error("Could not verify your account. Please retry.");
+      if(accountHighScores){
+        const token=await window.COMMUNITY_ACCOUNT.playStatsToken();
+        if(accountVersion!==highScoreAccountVersion)throw new Error("Your account changed. Please retry.");
+        if(!token)throw new Error("Could not verify your account. Please retry.");
+        headers.Authorization="Bearer "+token;
+      }
     }
     const response=await fetch("/api/game",{
       method:"POST",headers,
@@ -660,7 +665,7 @@
       if(Number.isInteger(data.accountScore))showAccountHighScore(data.accountScore);
       return;
     }
-    if(data.accountRun)return;
+    if(accountHighScores===null||data.accountRun)return;
     if (score > high) {
       high = score;
       highEl.textContent = String(high);
@@ -668,8 +673,8 @@
     }
   }
   function resetHighScore(){
-    high=accountHighScores?0:loadHigh();
-    highEl.textContent=accountHighScores?"…":String(high);
+    high=accountHighScores===false?loadHigh():0;
+    highEl.textContent=accountHighScores===false?String(high):"…";
   }
   async function refreshAccountHighScore(){
     if(!accountHighScores||!hasBooted||!showsHighScore())return;
@@ -682,11 +687,16 @@
       if(current()&&highEl.textContent==="…")highEl.textContent="—";
     }
   }
-  document.addEventListener("community:solo-account",event=>{
-    accountHighScores=event.detail.signedIn;
-    highScoreAccountVersion++;
+  function updateSoloAccount(signedIn){
+    if(accountHighScores===null)resolveSoloAccount();
+    else highScoreAccountVersion++;
+    accountHighScores=signedIn;
     resetHighScore();
     void refreshAccountHighScore();
+  }
+  document.addEventListener("community:solo-account",event=>updateSoloAccount(event.detail.signedIn));
+  document.addEventListener("DOMContentLoaded",()=>{
+    if(!window.COMMUNITY_ACCOUNT&&accountHighScores===null)updateSoloAccount(false);
   });
   document.addEventListener("community:ranking-claimed",refreshAccountHighScore);
   // Both daily challenges switch at 06:00 Europe/Berlin, regardless of

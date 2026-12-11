@@ -219,7 +219,8 @@ export async function persist(db,row,profileGuess,badgeAward,saveHighScore=false
     await setupProfileBadges(db);
     statements.push(recordProfileBadges(db,badgeAward.accountId,badgeAward.badges,true));
   }
-  if(saveHighScore)statements.push(await prepareGameHighScore(db,row));
+  if(saveHighScore)statements.push(await prepareGameHighScore(db,
+    row.state.ownerAccountId,row.id,row.mode,row.state.badgeAction));
   const dailyCompletion=profileGuess&&row.state.finished
     ?await prepareDailyCompletion(db,profileGuess.accountId,row.state.config.challenge,row.state.date):[];
   const dailyBadgeIndex=dailyCompletion.length?statements.length+1:-1;
@@ -386,11 +387,12 @@ export function publicState(s) {
   if(s.finished&&s.config.challenge==="communityle")result.revealedEpisode=current?.episode;
   return result;
 }
-export async function start(db,settings,resumeId,previousSessionId) {
+export async function start(db,settings,resumeId,previousSessionId,accountId=null) {
   const config=configFrom(settings),date=berlinDate(),mode=keyFor(config,date);
   if(resumeId){
     const existing=await load(db,resumeId);
-    if(existing?.mode===mode&&existing.state.config.challenge===config.challenge&&
+    if(existing?.mode===mode&&(!existing.state.ownerAccountId||existing.state.ownerAccountId===accountId)&&
+      existing.state.config.challenge===config.challenge&&
       existing.state.mode===mode&&now()-existing.updated_at<7*86400e3&&
       // Completed regular games must never reopen as a new high-score offer
       // simply because the user visited or refreshed the website.
@@ -407,6 +409,7 @@ export async function start(db,settings,resumeId,previousSessionId) {
   const s={id:uuid(),config,date,mode,score:0,lives:config.challenge==="custom"?config.lives:1,
     answered:0,seen:[],previous:null,current:null,finished:false,awaitingNext:false,
     history:[],guesses:[],stage:1,cooldown,cooldownAt:now()};
+  if(accountId)s.ownerAccountId=accountId;
   await makeRound(db,s);
   await db.prepare("INSERT INTO cg_sessions (id,mode,state,updated_at) VALUES (?,?,?,?)")
     .bind(s.id,mode,JSON.stringify(s),now()).run();
@@ -422,7 +425,7 @@ export async function action(db,payload,accountId=null) {
   if(!payload||typeof payload!=="object")return json({error:"Invalid request."},400);
   if(payload.action==="start"){
     let result;
-    try{result=await start(db,payload.settings,payload.resume,payload.previousSession);}catch(e){return json({error:e.message},400);}
+    try{result=await start(db,payload.settings,payload.resume,payload.previousSession,accountId);}catch(e){return json({error:e.message},400);}
     return json(result);
   }
   const row=await load(db,payload.session);
@@ -457,7 +460,7 @@ export async function action(db,payload,accountId=null) {
   }
   if(payload.action!=="guess")return json({error:"Unsupported action."},400);
   if(s.awaitingNext||!s.current)return json({error:"Complete or advance the current round first."},409);
-  if(accountId&&s.ownerAccountId&&s.ownerAccountId!==accountId)
+  if(s.ownerAccountId&&s.ownerAccountId!==accountId)
     return json({error:"Start a new game after switching accounts.",restartGame:true},409);
   if(accountId&&!s.ownerAccountId)s.ownerAccountId=accountId;
   // Inactivity is measured from the last actual play, not a stale page view.
