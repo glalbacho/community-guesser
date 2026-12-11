@@ -59,6 +59,25 @@
 .public-profile-stats dd{margin:4px 0 0;font-size:clamp(17px,4vw,26px);font-weight:750;line-height:1.15;overflow-wrap:anywhere}
 .public-profile-scores li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px}
 .public-profile-scores strong{color:#fae3b2;white-space:nowrap}
+.profile-110-club .public-profile-card{
+  border-color:#c49a49;
+  background:#2c2319;
+  box-shadow:0 20px 50px #0005,0 0 32px #c49a4926;
+}
+.profile-110-club .public-profile-header{
+  border-color:#a57c3e;
+  background:radial-gradient(ellipse at top left,#946a30,transparent 75%),linear-gradient(120deg,#5b4022,#32271b 85%);
+}
+.profile-110-club .public-profile-avatar{
+  --avatar-ink:#38250f;
+  --avatar-tint:linear-gradient(145deg,#fff1ad,#d1a153);
+  border-color:#ffe8a0;
+}
+.profile-110-club :is(.public-profile-school,h2,.public-profile-section h3){color:#ffe8b0}
+.profile-110-club :is(.public-profile-episode:not(.public-profile-nemesis),.public-profile-stats div,.public-profile-scores li,.profile-speed-history){
+  border-color:#79603e;
+  background:#3a2d20;
+}
 .profile-header-actions{display:flex;flex-wrap:wrap;gap:8px}
 .profile-speed-stats{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
 .profile-speed-history{margin:16px 0;padding:12px;border:1px solid #45566b;border-radius:10px;background:#283440}

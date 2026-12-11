@@ -1524,6 +1524,7 @@
     profileTitle.textContent=data.nickname;
     $("public-profile-avatar").textContent=profileInitials(data.nickname);
     profileOne110.hidden=!data.one110;
+    profileView.classList.toggle("profile-110-club",!profileOne110.hidden);
     $("public-profile-halfway").hidden=!data.badges?.halfwayThrough;
     $("public-profile-streets-ahead").hidden=!data.badges?.streetsAhead;
     $("public-profile-streets-behind").hidden=!data.badges?.streetsBehind;
@@ -1691,6 +1692,7 @@
       $("profile-stats-player").hidden=true;
       $("profile-stats-content").hidden=true;
     }else{
+      profileView.classList.remove("profile-110-club");
       profileHeader.hidden=true;
       $("public-profile-content").hidden=true;
       profileScores.replaceChildren();
