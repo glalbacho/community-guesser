@@ -105,6 +105,10 @@
 .players-directory-button[hidden]{display:none}
 .players-result-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
 .players-result-arrow{color:#afdccb}
+.players-search-results a.profile-110-club{border-color:#a57c3e;background:#3a2d20;color:#ffe8b0}
+.players-search-results a.profile-110-club:hover{border-color:#e3b764;background:#493725}
+.players-search-results a.profile-110-club:focus-visible{outline-color:#ffe8a0}
+.players-search-results .profile-110-club .players-result-arrow{color:inherit}
 .profile-back-links{display:flex;flex-wrap:wrap;gap:12px}
 
 .public-profile-streets-behind{border-color:#a27368;background:#49332e;color:#ffd2c5}

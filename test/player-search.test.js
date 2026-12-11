@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {database} from "./helpers/d1-sqlite.js";
 import {saveProfile} from "../src/server/accounts.js";
+import {setupFinishers} from "../src/server/rankings-db.js";
 import {onRequest} from "../functions/api/player-search.js";
 import {onRequest as publicProfile} from "../functions/api/public-profile.js";
 
@@ -14,6 +15,9 @@ test("Player search matches public nicknames, prioritizes exact names, and never
   await db.prepare("ALTER TABLE cg_profiles ADD COLUMN avatar TEXT").run();
   await db.prepare("UPDATE cg_profiles SET avatar=? WHERE public_id=?").bind("dean",exact.profileId).run();
   const prefix=await saveProfile(db,"private-b","Abed Nadir");
+  await setupFinishers(db);
+  await db.prepare("INSERT INTO cg_one110_finishers(session_id,name,created_at,profile_id) VALUES (?,?,?,?)")
+    .bind("perfect-run",prefix.nickname,Date.now(),prefix.profileId).run();
   const substring=await saveProfile(db,"private-c","Evil Abed");
   await saveProfile(db,"private-d","Troy");
   await db.prepare("INSERT INTO cg_profiles(account_id,nickname) VALUES (?,?)").bind("legacy-private","Abed Legacy").run();
@@ -21,7 +25,8 @@ test("Player search matches public nicknames, prioritizes exact names, and never
   assert.equal(response.status,200);
   const data=await response.json();
   assert.deepEqual(data.players.map(x=>x.profileId),[exact.profileId,prefix.profileId,substring.profileId]);
-  assert.deepEqual(data.players[0],{nickname:"Abed",profileId:exact.profileId,profileSlug:"Abed"});
+  assert.deepEqual(data.players[0],{nickname:"Abed",profileId:exact.profileId,profileSlug:"Abed",one110:false});
+  assert.equal(data.players[1].one110,true);
   assert.doesNotMatch(JSON.stringify(data),/private-|shareStats|legacy-private/);
   assert.deepEqual(await (await search(db,"%%")).json(),{players:[],more:false});
   assert.equal((await search(db,"a")).status,400);
@@ -77,6 +82,8 @@ test("The player directory lists every public profile across pages in nickname o
   }
   await db.prepare("INSERT INTO cg_profiles(account_id,nickname) VALUES (?,?)")
     .bind("legacy-private", "A legacy player").run();
+  await db.prepare("INSERT INTO cg_one110_finishers(session_id,name,created_at,profile_id) VALUES (?,?,?,?)")
+    .bind("last-page-winner","Player 26",Date.now(),expected.at(-1)).run();
 
   const first = await (await page(1)).json();
   const second = await (await page(2)).json();
@@ -84,4 +91,5 @@ test("The player directory lists every public profile across pages in nickname o
   assert.equal(second.more, false);
   assert.deepEqual(first.players.map(player => player.profileId), expected.slice(0, 25));
   assert.deepEqual(second.players.map(player => player.profileId), expected.slice(25));
+  assert.equal(second.players.at(-1).one110,true);
 });
