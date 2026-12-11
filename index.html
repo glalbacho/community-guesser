@@ -100,6 +100,18 @@
       <div id="challenge-tools" class="challenge-tools" hidden>
         <span class="progress-detail" id="progress-detail" aria-live="polite"></span>
       </div>
+      <section id="one110-victory" class="one110-victory" aria-labelledby="one110-victory-title" hidden>
+        <div id="one110-confetti" class="one110-confetti" aria-hidden="true"></div>
+        <div class="one110-victory-trophy" aria-hidden="true">🏆</div>
+        <h2 id="one110-victory-title" tabindex="-1">You won!</h2>
+        <p class="one110-victory-score">110 / 110</p>
+        <p class="one110-victory-description">You guessed every episode without a single mistake.</p>
+        <p id="one110-victory-status" class="one110-victory-status" role="status"></p>
+        <div class="one110-victory-actions">
+          <button type="button" id="one110-claim" class="one110-claim" hidden>Add your name to the 110 Club</button>
+          <button type="button" id="one110-replay" class="one110-claim one110-replay">Play again</button>
+        </div>
+      </section>
       <div class="frame-viewer" id="frame-viewer">
         <div class="placeholder" id="episode-frame"></div>
         <nav class="frame-navigation" id="frame-navigation" aria-label="Screenshot navigation" hidden>
@@ -183,7 +195,6 @@
         </div>
         <p class="one110-hall-description">Every name here represents a perfect run with one life. No rankings, no Top 3 limit. Finish all 110 to join.</p>
         <p id="one110-hall-status" class="one110-hall-status" role="status" aria-live="polite"></p>
-        <button type="button" id="one110-claim" class="one110-claim" hidden>🏅 Add your name to the 110 Club</button>
         <ul id="one110-hall-list" class="one110-hall-list"></ul>
         <button type="button" id="one110-hall-more" class="one110-hall-more" hidden>Show more finishers</button>
       </section>
@@ -808,7 +819,7 @@
   <script src="js/disclosures.js"></script>
   <script src="js/site-select.js"></script>
   <script src="js/play-viewport.js"></script>
-  <script src="js/game.js?v=3"></script>
+  <script src="js/game.js?v=4"></script>
   <script src="js/meme-renderer.js"></script>
   <script src="js/meme.js"></script>
   <script src="js/multiplayer-preload.js"></script>

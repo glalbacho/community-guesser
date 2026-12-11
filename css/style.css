@@ -406,6 +406,41 @@ button,select,input{font-family:inherit}
 
 
 /* One Life 110 completion hall — explicitly not a ranking or Top 3. */
+.one110-victory{
+  position:relative;isolation:isolate;overflow:hidden;width:min(100%,800px);
+  margin:16px auto 0;padding:clamp(28px,6vw,56px) 18px;scroll-margin-top:14px;
+  border:1px solid #e3b764;border-radius:24px;color:#fff4d7;
+  background:radial-gradient(ellipse at 50% 0%,#795526,transparent 72%),linear-gradient(160deg,#332419,#1f1712 75%);
+  box-shadow:0 16px 40px #0006,0 0 42px #e3b7642b;
+}
+.one110-victory-trophy{
+  display:grid;place-items:center;width:clamp(76px,15vw,108px);aspect-ratio:1;margin:0 auto 15px;
+  border:1px solid #ffe4a0;border-radius:50%;background:radial-gradient(circle,#9a702c,#573b1d 75%);
+  box-shadow:0 0 36px #f8cb6666;font-size:clamp(40px,8vw,60px);line-height:1;
+}
+.one110-victory h2{margin:0;color:#ffe9ad;font-size:clamp(44px,9vw,82px);line-height:1;letter-spacing:-.04em}
+.one110-victory h2:focus{outline:none}
+.one110-victory-score{margin:7px 0 0;color:#ffdb83;font-size:clamp(32px,6vw,52px);font-weight:800;font-variant-numeric:tabular-nums}
+.one110-victory-description{margin:12px auto 18px;line-height:1.45}
+.one110-victory-status{margin:0 auto 12px;color:#ffe1a0;line-height:1.45}
+.one110-victory-status:empty{display:none}
+.one110-victory-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.one110-victory-actions .one110-claim{margin:0;background:linear-gradient(120deg,#ffdfa0,#e7b961);color:#322215}
+.one110-victory-actions .one110-replay{background:#33271c;border-color:#967246;color:#fff4d7}
+.one110-claim:disabled{opacity:.65;cursor:wait}
+.one110-confetti{position:absolute;inset:0;pointer-events:none}
+.one110-confetti span{
+  position:absolute;top:-16px;left:var(--left);width:8px;height:13px;border-radius:2px;
+  background:var(--color);opacity:0;animation:one110-confetti-fall 2.4s var(--delay) ease-in both;
+}
+.one110-confetti span:nth-child(3n){width:6px;height:6px;border-radius:50%}
+@keyframes one110-confetti-fall{
+  0%{opacity:0;transform:translate(0,-10px) rotate(0)}
+  12%{opacity:1}
+  80%{opacity:.9}
+  100%{opacity:0;transform:translate(var(--drift),min(75vh,480px)) rotate(var(--spin))}
+}
+@media(prefers-reduced-motion:reduce){.one110-confetti{display:none}.one110-confetti span{animation:none}}
 .one110-hall{width:min(100%,800px);margin:22px auto 32px;padding:24px 22px;border:1px solid #746e57;border-radius:18px;background:linear-gradient(135deg,#303343,#272d3b 65%,#282b35);color:#eef2f9;text-align:left;box-shadow:0 14px 35px #0003}
 .one110-hall[hidden],.one110-claim[hidden],.one110-hall-more[hidden]{display:none!important}
 .one110-hall-heading{display:flex;gap:14px;align-items:center}
@@ -415,7 +450,7 @@ button,select,input{font-family:inherit}
 .one110-hall-description{margin:14px 0 10px;color:#bdc6d7;font-size:13px;line-height:1.55}
 .one110-hall-status{font-size:13px;line-height:1.5;color:#d8dbe4;margin:11px 0}
 .one110-claim{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(120deg,#795c32,#a07c3f);color:#fff5e2;border:1px solid #d7b571;padding:12px 17px;min-height:44px;border-radius:11px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;margin:5px 0 13px}
-.one110-claim:hover{filter:brightness(1.12)}
+.one110-claim:hover:not(:disabled){filter:brightness(1.12)}
 .one110-hall-list{list-style:none;padding:0;margin:12px 0 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .one110-hall-list li{display:flex;justify-content:space-between;align-items:center;gap:9px;background:#373b4b;border:1px solid #5d6476;border-radius:10px;padding:10px 13px;font-size:13px;min-width:0}
 .one110-hall-member{font-weight:700;overflow-wrap:anywhere;min-width:0;color:#fff}

@@ -117,6 +117,8 @@
   const guestClaimButton=$("leaderboard-link-account"), copyClaimCode=$("leaderboard-copy-code");
   const one110Hall=$("one110-hall"),one110HallStatus=$("one110-hall-status");
   const one110HallList=$("one110-hall-list"),one110HallMore=$("one110-hall-more");
+  const one110Victory=$("one110-victory"),one110VictoryTitle=$("one110-victory-title");
+  const one110VictoryStatus=$("one110-victory-status"),one110Confetti=$("one110-confetti");
   const one110Claim=$("one110-claim");
   let one110Cursor=null,one110FetchVersion=0;
   let boardAlreadySubmitted=false,boardModalPreviousFocus=null,pendingAutoClaim=false;
@@ -393,7 +395,7 @@
           state.guesses?.length!==operation.guesses){
           applyServerRound(state,accountVersion);
           void refreshAccountHighScore();
-          feedback.textContent="Connection restored. Your previous answer was saved.";
+          if(one110Victory.hidden)feedback.textContent="Connection restored. Your previous answer was saved.";
           return;
         }
       }catch(_){/* Retry if the state cannot be recovered. */}
@@ -416,7 +418,7 @@
     return challenge === "communityle" ? (points === 0 ? "Unsolved" : (7 - points) + " guesses") : points + " points";
   }
   const claimPromptKey=()=>sessionId
-    ?(boardMode==="challenge:one110"?"community-guesser-one110-offered-v1:":"community-guesser-top3-offered-v1:")+sessionId
+    ?"community-guesser-top3-offered-v1:"+sessionId
     :null;
   function closeBoardModal(){
     if(boardModal.hidden)return;
@@ -439,11 +441,13 @@
     boardModalError.textContent="";
     guestReceipt.hidden=true;
     boardForm.hidden=false;
+    boardSubmit.textContent=one110?"Join the 110 Club":"Save score";
     boardModal.hidden=false;
     boardName.focus();
   }
   boardReopen.addEventListener("click",()=>claimRanking(true));
   one110Claim.addEventListener("click",()=>claimRanking(true));
+  $("one110-replay").addEventListener("click",()=>resetGame(true));
   boardModalClose.addEventListener("click",closeBoardModal);
   boardModalLater.addEventListener("click",closeBoardModal);
   boardModalBackdrop.addEventListener("click",closeBoardModal);
@@ -591,7 +595,7 @@
       guestClaimButton.focus();
     }else closeBoardModal();
     if(isOne110){
-      one110HallStatus.textContent="You're now in the 110 Club. Congratulations!";
+      one110VictoryStatus.textContent="You're in the 110 Club!";
       loadOne110Hall({reset:true});
     }else{
       boardStatus.textContent="You're in the website Top 3!";
@@ -601,7 +605,8 @@
   async function claimRanking(manual=false, name, context={requestVersion:boardRequest,mode:boardMode,session:sessionId,score:boardScore}) {
     const isCurrent=()=>context.requestVersion===boardRequest;
     if(!context.mode||!context.session||context.score<1)return;
-    const status=context.mode==="challenge:one110"?one110HallStatus:boardStatus;
+    const isOne110=context.mode==="challenge:one110";
+    const status=isOne110?one110VictoryStatus:boardStatus;
     if(isCurrent()){
       if(boardSaving||boardAlreadySubmitted)return;
       boardSaving=true;
@@ -614,7 +619,7 @@
       if(!token&&name===undefined){
         if(!isCurrent())return;
         if(manual)openBoardModal();
-        else offerBoardModal();
+        else if(!isOne110)offerBoardModal();
         return;
       }
       if(isCurrent())
@@ -1280,15 +1285,14 @@
   }
   // One Life, 110 has an unranked completion hall. Load entries in pages,
   // so every verified finisher can join without growing one huge response.
-  async function loadOne110Hall({reset=false,offer=false}={}){
+  async function loadOne110Hall({reset=false,register=false}={}){
     if(challenge!=="one110")return;
-    const claim=offer?{requestVersion:boardRequest,mode:"challenge:one110",session:sessionId,score}:null;
+    const claim=register?{requestVersion:boardRequest,mode:boardMode,session:sessionId,score:boardScore}:null;
     const version=++one110FetchVersion;
     if(reset){
       one110Cursor=null;
       one110HallList.replaceChildren();
       one110HallStatus.textContent="Loading the 110 Club…";
-      one110Claim.hidden=true;
     }
     one110HallMore.disabled=true;
     const before=one110Cursor;
@@ -1315,12 +1319,9 @@
       if(data.submitted){
         boardAlreadySubmitted=true;
         one110Claim.hidden=true;
-        one110HallStatus.textContent="Your perfect run is already registered. "+one110HallStatus.textContent;
-      }else if(data.eligible && gameOver && score===110 && answered===110){
-        boardMode="challenge:one110";
-        boardScore=110;
-        one110Claim.hidden=false;
-        if(offer)claimRanking();
+        one110VictoryStatus.textContent="You're in the 110 Club!";
+      }else if(claim&&data.eligible){
+        claimRanking(false,undefined,claim);
       }
     }catch(error){
       if(version!==one110FetchVersion||challenge!=="one110")return;
@@ -2158,11 +2159,13 @@
     dailyGuesses=(data.history||[]).map(h=>h.guess);
     dailyPlan=(data.history||[]).map(h=>({id:h.id,url:h.url}));
     awaitingNext=false;gameOver=false;showUnmodifiedAnswer=false;
+    if(data.finished&&isOne110Victory()){
+      finishOne110();
+      return;
+    }
     if(!data.round) {
       currentRound=null;
-      if(data.finished)finishGame(challenge==="one110"&&score===110
-        ?"Perfect! You recognized all 110 episodes."
-        :"Challenge complete! Final score: "+score+".");
+      if(data.finished)finishGame("Challenge complete! Final score: "+score+".");
       return;
     }
     if(isTimeline()){
@@ -2236,6 +2239,10 @@
     closeMemePicker();cancelStandaloneMemeDrag();
     closeCommunityleResult();
     closeDailyResult();
+    one110Victory.hidden=true;
+    one110Claim.hidden=true;
+    one110Confetti.replaceChildren();
+    form.hidden=false;
     dailyBadgeUnlock.hidden=true;
     communityleBadgeUnlock.hidden=true;
     communityleShowResult.hidden=true;
@@ -2367,7 +2374,7 @@
       " · " + customSeasons.map(n => "S" + n).join(", ") +
       (customHas("once") ? " · " + answered + " / " + episodePool().length : "") +
       " · " + score + " points";
-    if (challenge === "one110") message = (answered + 1) + " / " + playable.length + " episodes";
+    if (challenge === "one110") message = Math.min(playable.length,answered+(gameOver?0:1))+" / "+playable.length+" episodes";
     if (challenge === "daily") {
       // A paused wrong answer still displays the previous screenshot. The
       // counter advances only when the next round is actually shown.
@@ -3034,6 +3041,48 @@
     if(isGrouping()&&groupSlots.some(x=>!x))return;
     answer(isGrouping()?groupSlots.slice():timelineOrder.slice());
   });
+  function isOne110Victory() {
+    return challenge==="one110"&&score===playable.length&&answered===playable.length;
+  }
+  function finishOne110() {
+    gameOver=true;
+    updateProgress();
+    challengeTools.hidden=true;
+    frameViewer.hidden=true;
+    form.hidden=true;
+    feedback.classList.remove("is-wrong","is-correct");
+    feedback.textContent="";
+    closeSuggestions();
+
+    boardMode="challenge:one110";
+    boardScore=score;
+    one110Claim.hidden=boardAlreadySubmitted;
+    one110VictoryStatus.textContent=boardAlreadySubmitted?"You're in the 110 Club!":"";
+    one110Victory.hidden=false;
+
+    const key="community-guesser-one110-victory:"+sessionId;
+    let celebrated=false;
+    try{
+      celebrated=localStorage.getItem(key)==="yes";
+      if(!celebrated&&activeView==="game")localStorage.setItem(key,"yes");
+    }catch(_){}
+    if(!celebrated&&activeView==="game"){
+      const colors=["#ffdb83","#fff1c2","#e4a247","#79c6be"];
+      for(let i=0;i<36;i++){
+        const piece=document.createElement("span");
+        piece.style.setProperty("--left",((i+.5)/36*100)+"%");
+        piece.style.setProperty("--color",colors[i%colors.length]);
+        piece.style.setProperty("--delay",(i%7)*65+"ms");
+        piece.style.setProperty("--drift",((i%5)-2)*24+"px");
+        piece.style.setProperty("--spin",(i%2===0?1:-1)*420+"deg");
+        one110Confetti.append(piece);
+      }
+      one110VictoryTitle.focus({preventScroll:true});
+      one110Victory.scrollIntoView({block:"start"});
+      sounds?.finish(true,sessionId);
+    }
+    loadOne110Hall({reset:true,register:!boardAlreadySubmitted});
+  }
   function finishGame(message, finalScore = score) {
     gameOver = true;
     // On a loss, restore the original in the existing viewer for every
@@ -3071,10 +3120,8 @@
         revealTimelineInPlace(!message.startsWith("Game over"));
       }
       // Other modes already display the answer next to the existing image.
-      if(challenge==="one110"){
-        if(score===110&&answered===110)loadOne110Hall({reset:true,offer:true});
-        else one110Claim.hidden=true;
-      }else if(challenge!=="custom")checkBoard(finalScore);
+      if(challenge==="one110")updateProgress();
+      else if(challenge!=="custom")checkBoard(finalScore);
     }
   }
   function finishDaily() {
@@ -3163,14 +3210,19 @@
       const result=await requestGame("guess",{guess,autoNext:!isTimeline() && !pauseForOriginalAfterGuess()});
       failedOperation=null;retryGame.hidden=true;
       if(version!==epoch)return;
-      sounds?.answer(result.correct === true, {finalRankedAnswer:result.finished &&
-        !["daily", "communityle", "custom", "one110"].includes(challenge)});
       score=result.score;answered=result.answered;lives=result.lives;
+      const wonOne110=result.finished&&isOne110Victory();
+      if(!wonOne110)sounds?.answer(result.correct === true, {finalRankedAnswer:result.finished &&
+        !["daily", "communityle", "custom", "one110"].includes(challenge)});
       if(hideSolvedEnabled()&&Array.isArray(result.solvedEpisodes))
         solvedEpisodes=new Set(result.solvedEpisodes);
       // Re-enable round advancement after the acknowledged server response.
       remoteBusy=false;
       scoreEl.textContent=String(score);setHigh(result,accountVersion);
+      if(wonOne110){
+        finishOne110();
+        return;
+      }
       currentRound.id=result.answer||null;
       if(isTimeline()){
         currentRound.timelineSolution=result.timelineSolution||[];
@@ -3243,8 +3295,7 @@
           return;
         }
         if(result.finished){
-          finishGame(challenge==="one110"?"Perfect! You recognized all 110 episodes.":
-            "Challenge complete! All selected episodes have been played.");
+          finishGame("Challenge complete! All selected episodes have been played.");
           return;
         }
         if(pauseForOriginalAfterGuess()){
@@ -3301,7 +3352,7 @@
   // even if the disabled answer input caused keyboard focus to move away.
   document.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.repeat || (!gameOver && !awaitingNext) ||
-        challenge === "communityle" ||
+        challenge === "communityle" || !one110Victory.hidden ||
         event.altKey || event.ctrlKey || event.metaKey ||
         menu.classList.contains("open") || activeView !== "game") return;
     const target = event.target;
