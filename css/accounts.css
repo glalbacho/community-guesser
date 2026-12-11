@@ -28,7 +28,7 @@
 .account-menu-actions .mp-button{text-align:left;text-decoration:none}
 .account-menu-actions a{display:flex;align-items:center}
 .public-profile .highscores-back{display:inline-block;text-decoration:none}
-.public-profile-card{max-width:760px;margin:20px auto 0;border:1px solid #455b65;border-radius:20px;background:#212831;overflow:hidden;box-shadow:0 20px 50px #0004}
+.public-profile-card{max-width:860px;margin:20px auto 0;border:1px solid #455b65;border-radius:20px;background:#212831;overflow:hidden;box-shadow:0 20px 50px #0004}
 .public-profile-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:clamp(20px,4vw,36px);border-bottom:1px solid #455b65;background:radial-gradient(ellipse at top left,#335b53aa,transparent 73%),linear-gradient(120deg,#243c3b,#212833 80%)}
 .public-profile-identity{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(12px,3vw,20px);min-width:0}
 .public-profile-avatar{--avatar-ink:#d3f5e5;--avatar-tint:#365d52;display:grid;place-items:center;width:clamp(48px,10vw,76px);aspect-ratio:1;border:1px solid var(--avatar-ink);border-radius:16px;color:var(--avatar-ink);background:var(--avatar-tint);font-size:clamp(19px,4vw,29px);font-weight:800;letter-spacing:.03em}
@@ -44,13 +44,22 @@
 .public-profile-halfway{border-color:#8795a7;background:#353f4d;color:#e3edf8}
 .public-profile-streets-ahead{border-color:#568f99;background:#25434a;color:#c3edf2}
 .public-profile-one110{border-color:#9a8151;background:#3d3428;color:#ffe1a0}
-.public-profile-episodes,.public-profile-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.public-profile-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.public-profile-episodes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+@media(max-width:740px){
+  .public-profile-episodes{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .public-profile-episodes>.public-profile-episode:nth-child(odd of :not([hidden])):nth-last-child(1 of :not([hidden])){grid-column:1/-1}
+}
+@media(max-width:340px){.public-profile-episodes{grid-template-columns:minmax(0,1fr)}}
 .public-profile-episodes,.public-profile-section{margin-top:22px}
-.public-profile-episode{padding:14px 16px;border:1px solid #526776;border-radius:12px;background:#2b3843}
+.public-profile-episode{min-width:0;padding:13px 12px;border:1px solid #526776;border-radius:10px;background:#2b3843}
+#public-profile-least-favorite{border-color:#a45a60;background:#48292e;color:#ffe1e1}
+#public-profile-least-favorite :is(h3,.public-profile-episode-id){color:#ffb4b8}
 .public-profile-nemesis{border-color:#775e68;background:#3a303c}
 .public-profile-card h3{margin:0 0 9px;font-size:16px;line-height:1.3}
-.public-profile-episode h3{color:#d2dde8;font-size:13px;font-weight:600}
-.public-profile-episode p{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.public-profile-episode h3{color:#d2dde8;font-size:12px;font-weight:600;margin-bottom:8px}
+.public-profile-episode p{display:grid;gap:4px;margin:0;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.public-profile-episode p.public-profile-note{font-size:11px;line-height:1.35}
 .public-profile-episode-id{color:#c5d5e7;font:700 11px/1.2 ui-monospace,monospace;white-space:nowrap}
 .public-profile-note,.public-profile-episode p.public-profile-note{color:#c6d1df;margin:7px 0 0;font-size:13px;line-height:1.5}
 .public-profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 0}
@@ -74,7 +83,7 @@
   border-color:#ffe8a0;
 }
 .profile-110-club :is(.public-profile-school,h2,.public-profile-section h3){color:#ffe8b0}
-.profile-110-club :is(.public-profile-episode:not(.public-profile-nemesis),.public-profile-stats div,.public-profile-scores li,.profile-speed-history){
+.profile-110-club :is(.public-profile-episode:not(.public-profile-nemesis):not(#public-profile-least-favorite),.public-profile-stats div,.public-profile-scores li,.profile-speed-history){
   border-color:#79603e;
   background:#3a2d20;
 }
