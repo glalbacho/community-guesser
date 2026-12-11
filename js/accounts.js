@@ -52,7 +52,19 @@ for (const episode of window.COMMUNITY_EPISODES || []) {
   }
   seasons.get(season).append(new Option(`${episode.title} · ${episode.id}`, episode.id));
 }
-const characterNames = CHARACTERS.map(([name]) => name).sort((a, b) => a.localeCompare(b, "en"));
+const characterPriority = [
+  "Jeffrey Winger", "Britta Perry", "Abed Nadir", "Annie Edison",
+  "Troy Barnes", "Shirley Bennett", "Pierce Hawthorne", "Ben Chang", "Dean Pelton",
+  "Buzz Hickey", "Frankie Dart", "Elroy Patashnik",
+  "Ian Duncan", "Leonard", "Magnitude", "Garrett Lambert", "Star-Burns",
+  "Neil", "Vicki Cooper", "Todd Jacobson", "Officer Cackowski",
+  "Vice Dean Laybourne", "Dean Spreck", "Michelle Slater", "Vaughn Miller",
+  "Rich Stephenson", "Andre Bennett", "Rachel", "Subway", "Annie Kim"
+];
+const characterRanks = new Map(characterPriority.map((name, index) => [name, index]));
+const characterNames = CHARACTERS.map(([name]) => name).sort((a, b) =>
+  (characterRanks.get(a) ?? Infinity) - (characterRanks.get(b) ?? Infinity) ||
+  a.localeCompare(b, "en"));
 for (const name of characterNames) {
   favoriteCharacterInput.append(new Option(name, name));
 }
