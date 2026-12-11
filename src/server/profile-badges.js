@@ -232,7 +232,7 @@ export async function readProfileBadges(db,accountId,{scores,one110}) {
   const streetsAhead=earned.has(STREETS_AHEAD);
   const streetsBehind=!streetsAhead&&guesses>=STREETS_BEHIND_GUESSES;
   return {
-    halfwayThrough:earned.has(HALFWAY),streetsAhead,streetsBehind,
+    halfwayThrough:!one110&&earned.has(HALFWAY),streetsAhead,streetsBehind,
     ...Object.fromEntries(Object.entries(newBadges).filter(([,badge])=>earned.has(badge)).map(([key])=>[key,true])),
     ...(earned.has(DAILY_STREAK_BADGES.get("daily"))?{seizeTheDay:true}:{}),
     ...(earned.has(DAILY_STREAK_BADGES.get("communityle"))?{communityleStreak:true}:{})

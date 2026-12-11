@@ -299,7 +299,7 @@ test("Existing databases keep guest records and publish verified Account scores 
   const publicData=await (await call(publicProfileApi,db,"public-profile?id="+publicId)).json();
   assert.deepEqual(publicData,{nickname:migrated.nickname,profileId:publicId,profileSlug:migrated.nickname,
     scores:[{mode:"classic:normal",score:8}],claimedScores:[],one110:true,
-    favoriteEpisode:null,favoriteCharacter:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:true,streetsAhead:true,streetsBehind:false}});
+    favoriteEpisode:null,favoriteCharacter:null,stats:null,owner:false,shareStats:false,badges:{halfwayThrough:false,streetsAhead:true,streetsBehind:false}});
   assert.equal((await call(publicProfileApi,db,"public-profile?id=account-a")).status,404);
   assert.equal((await call(publicProfileApi,db,"public-profile?id="+crypto.randomUUID())).status,404);
 });
@@ -386,6 +386,7 @@ test("A guest One Life 110 receipt links the existing finisher and awards the pr
   assert.equal(hall.entries[0].profileId,player.profileId);
   const visible = await (await call(publicProfileApi, db, "public-profile?id="+player.profileId)).json();
   assert.equal(visible.one110,true);
+  assert.equal(visible.badges.halfwayThrough,false);
 });
 
 test("Optional profile choices validate, persist through a rename and can be cleared", async () => {

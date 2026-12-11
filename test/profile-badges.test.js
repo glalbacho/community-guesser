@@ -248,7 +248,7 @@ test("Historical records and the owner-confirmed 55 are kept against account ide
   assert.deepEqual((await view(db,progressive.profileId)).badges,{halfwayThrough:false,streetsAhead:false,streetsBehind:false});
   const finisher=await view(db,full.profileId);
   assert.equal(finisher.one110,true);
-  assert.deepEqual(finisher.badges,{halfwayThrough:true,streetsAhead:true,streetsBehind:false});
+  assert.deepEqual(finisher.badges,{halfwayThrough:false,streetsAhead:true,streetsBehind:false});
 });
 
 
