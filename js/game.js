@@ -2277,7 +2277,8 @@
       progressDetail.textContent="";
       return;
     }
-    const useResume=!hasBooted||challenge==="daily"||challenge==="communityle";
+    const useResume=!hasBooted||challenge==="daily"||challenge==="communityle"||
+      (challenge==="one110"&&!focusAfterReplay);
     hasBooted=true;
     void refreshAccountHighScore();
     let resume=null;
