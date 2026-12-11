@@ -199,6 +199,16 @@
         <button type="button" id="one110-hall-more" class="one110-hall-more" hidden>Show more finishers</button>
       </section>
     </main>
+    <dialog id="one110-celebration" class="one110-victory one110-celebration" aria-labelledby="one110-celebration-title" aria-describedby="one110-celebration-description">
+      <div class="one110-confetti" aria-hidden="true"></div>
+      <div class="one110-victory-trophy" aria-hidden="true">🏆</div>
+      <h2 id="one110-celebration-title">You won!</h2>
+      <p class="one110-victory-score">110 / 110</p>
+      <p id="one110-celebration-description" class="one110-victory-description">You guessed every episode without a single mistake. Congratulations on joining the 110 Club!</p>
+      <form class="one110-victory-actions" method="dialog">
+        <button class="one110-claim" autofocus>Continue</button>
+      </form>
+    </dialog>
     <div id="leaderboard-modal" class="leaderboard-modal" hidden>
       <div class="leaderboard-modal-backdrop" id="leaderboard-modal-backdrop"></div>
       <section class="leaderboard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="leaderboard-modal-title" aria-describedby="leaderboard-modal-description" tabindex="-1">
@@ -819,7 +829,7 @@
   <script src="js/disclosures.js"></script>
   <script src="js/site-select.js"></script>
   <script src="js/play-viewport.js"></script>
-  <script src="js/game.js?v=4"></script>
+  <script src="js/game.js?v=5"></script>
   <script src="js/meme-renderer.js"></script>
   <script src="js/meme.js"></script>
   <script src="js/multiplayer-preload.js"></script>

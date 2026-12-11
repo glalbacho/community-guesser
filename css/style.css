@@ -427,6 +427,9 @@ button,select,input{font-family:inherit}
 .one110-victory-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .one110-victory-actions .one110-claim{margin:0;background:linear-gradient(120deg,#ffdfa0,#e7b961);color:#322215}
 .one110-victory-actions .one110-replay{background:#33271c;border-color:#967246;color:#fff4d7}
+.one110-celebration{width:min(calc(100% - 24px),560px);max-height:calc(100dvh - 24px);margin:auto;text-align:center;overflow:auto}
+.one110-celebration::backdrop{background:#120e0ae0;backdrop-filter:blur(5px)}
+.one110-celebration .one110-victory-description{max-width:38ch}
 .one110-claim:disabled{opacity:.65;cursor:wait}
 .one110-confetti{position:absolute;inset:0;pointer-events:none}
 .one110-confetti span{

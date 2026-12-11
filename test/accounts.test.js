@@ -50,6 +50,39 @@ const profile = (db, token, nickname) => call(profileApi, db, "profile",
   nickname === undefined ? {token} : {token, method: "PUT", data: {nickname}});
 const multiplayer = (db, data, token) => call(multiplayerApi, db, "multiplayer", {method: "POST", data, token});
 
+test("Only Vaughnlentin gets a one-time celebration on an authenticated One Life visit",async()=>{
+  const db=database();
+  const token=await sign(),namesake=await sign({sub:"account-b"});
+  const profileId="938dc1d6-edd3-4627-887a-4262a7a5d3c2";
+  await profile(db,token,"Vaughnlentin");
+  await profile(db,namesake,"Vaughnlentin");
+  await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=?").bind(profileId,"account-a").run();
+  await setupFinishers(db);
+
+  async function visit(requestId,credentials=token,challenge="one110",resume){
+    const response=await call(gameApi,db,"game",{method:"POST",token:credentials,data:{
+      action:"start",settings:{challenge},resume,one110Celebration:requestId
+    }});
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  const first=crypto.randomUUID(),second=crypto.randomUUID();
+  const game=await visit(first);
+  assert.equal(game.one110Celebration,undefined);
+  await db.prepare("INSERT INTO cg_one110_finishers(session_id,name,created_at,profile_id) VALUES (?,?,?,?)")
+    .bind("verified-finisher","Vaughnlentin",Date.now(),profileId).run();
+  assert.equal((await visit(first,null)).one110Celebration,undefined);
+  assert.equal((await visit(first,namesake)).one110Celebration,undefined);
+  assert.equal((await visit(first,token,"classic")).one110Celebration,undefined);
+  assert.equal((await visit(undefined,token,"one110",game.session)).one110Celebration,undefined);
+  const results=await Promise.all([visit(first,token,"one110",game.session),visit(second,token,"one110",game.session)]);
+  assert.equal(results.filter(result=>result.one110Celebration).length,1);
+  assert.ok(results.every(result=>result.session===game.session&&result.finished===false&&result.score===0));
+  const claimed=results[0].one110Celebration?first:second;
+  assert.equal((await visit(claimed,token,"one110",game.session)).one110Celebration,true);
+  assert.equal((await visit(crypto.randomUUID(),token,"one110",game.session)).one110Celebration,undefined);
+});
+
 test("Account high scores are private, mode-specific and saved only by verified scoring guesses",async()=>{
   const db=database();
   const token=await sign(),other=await sign({sub:"account-b"});

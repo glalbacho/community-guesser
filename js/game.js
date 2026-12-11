@@ -120,6 +120,9 @@
   const one110Victory=$("one110-victory"),one110VictoryTitle=$("one110-victory-title");
   const one110VictoryStatus=$("one110-victory-status"),one110Confetti=$("one110-confetti");
   const one110Claim=$("one110-claim");
+  const one110Celebration=$("one110-celebration");
+  const one110CelebrationKey="community-guesser-one110-celebration-request";
+  let one110CelebrationRequest;
   let one110Cursor=null,one110FetchVersion=0;
   let boardAlreadySubmitted=false,boardModalPreviousFocus=null,pendingAutoClaim=false;
   let failedOperation=null,lastGuess=null;
@@ -338,7 +341,7 @@
       seasons:customSeasons.slice(),format:customFormat,features:{...customFeatures,noEndTags:customNoEndTags}};
   }
   async function requestGame(action, details={}) {
-    const body=JSON.stringify({action,session:sessionId,...details});
+    const payload={action,session:sessionId,...details};
     const headers={"content-type":"application/json"};
     if(action==="start"||action==="highScore"||action==="guess"){
       await soloAccountReady;
@@ -348,11 +351,17 @@
         if(accountVersion!==highScoreAccountVersion)throw new Error("Your account changed. Please retry.");
         if(!token)throw new Error("Could not verify your account. Please retry.");
         headers.Authorization="Bearer "+token;
+        if(action==="start"&&details.settings?.challenge==="one110"){
+          try{one110CelebrationRequest??=sessionStorage.getItem(one110CelebrationKey);}catch(_){}
+          one110CelebrationRequest??=crypto.randomUUID?.();
+          try{if(one110CelebrationRequest)sessionStorage.setItem(one110CelebrationKey,one110CelebrationRequest);}catch(_){}
+          payload.one110Celebration=one110CelebrationRequest;
+        }
       }
     }
     const response=await fetch("/api/game",{
       method:"POST",headers,
-      cache:"no-store",body
+      cache:"no-store",body:JSON.stringify(payload)
     });
     let value;
     try { value=await response.json(); }
@@ -1769,6 +1778,7 @@
   }
   function navigateTo(view, detail="") {
     if(view==="game"&&!hasBooted)resetGame();
+    if(view!=="game"&&one110Celebration.open)one110Celebration.close();
     if(view!=="players")cancelPlayerSearch();
     activeView=view;
     if(playersView)playersView.hidden=view!=="players";
@@ -2144,6 +2154,13 @@
   }
   function applyServerRound(data,accountVersion) {
     closeMemePicker();cancelStandaloneMemeDrag();
+    const celebratePastWin=data.one110Celebration===true&&activeView==="game"&&accountVersion===highScoreAccountVersion;
+    if(celebratePastWin){
+      one110Celebration.showModal();
+      one110CelebrationRequest=null;
+      try{sessionStorage.removeItem(one110CelebrationKey);}catch(_){}
+      playOne110Celebration(one110Celebration.querySelector(".one110-confetti"),"one110-club-celebration");
+    }
     sessionId=data.session;
     if(typeof data.submitted==="boolean")boardAlreadySubmitted=data.submitted;
     try { localStorage.setItem(sessionStoreKey(),sessionId);if(sharesCooldown())localStorage.setItem(cooldownSessionKey,sessionId); }catch(_){}
@@ -2160,7 +2177,7 @@
     dailyPlan=(data.history||[]).map(h=>({id:h.id,url:h.url}));
     awaitingNext=false;gameOver=false;showUnmodifiedAnswer=false;
     if(data.finished&&isOne110Victory()){
-      finishOne110();
+      finishOne110(!celebratePastWin);
       return;
     }
     if(!data.round) {
@@ -2239,6 +2256,7 @@
     closeMemePicker();cancelStandaloneMemeDrag();
     closeCommunityleResult();
     closeDailyResult();
+    if(one110Celebration.open)one110Celebration.close();
     one110Victory.hidden=true;
     one110Claim.hidden=true;
     one110Confetti.replaceChildren();
@@ -3044,7 +3062,20 @@
   function isOne110Victory() {
     return challenge==="one110"&&score===playable.length&&answered===playable.length;
   }
-  function finishOne110() {
+  function playOne110Celebration(confetti,soundId) {
+    const colors=["#ffdb83","#fff1c2","#e4a247","#79c6be"];
+    for(let i=0;i<36;i++){
+      const piece=document.createElement("span");
+      piece.style.setProperty("--left",((i+.5)/36*100)+"%");
+      piece.style.setProperty("--color",colors[i%colors.length]);
+      piece.style.setProperty("--delay",(i%7)*65+"ms");
+      piece.style.setProperty("--drift",((i%5)-2)*24+"px");
+      piece.style.setProperty("--spin",(i%2===0?1:-1)*420+"deg");
+      confetti.append(piece);
+    }
+    sounds?.finish(true,soundId);
+  }
+  function finishOne110(celebrate=true) {
     gameOver=true;
     updateProgress();
     challengeTools.hidden=true;
@@ -3066,20 +3097,10 @@
       celebrated=localStorage.getItem(key)==="yes";
       if(!celebrated&&activeView==="game")localStorage.setItem(key,"yes");
     }catch(_){}
-    if(!celebrated&&activeView==="game"){
-      const colors=["#ffdb83","#fff1c2","#e4a247","#79c6be"];
-      for(let i=0;i<36;i++){
-        const piece=document.createElement("span");
-        piece.style.setProperty("--left",((i+.5)/36*100)+"%");
-        piece.style.setProperty("--color",colors[i%colors.length]);
-        piece.style.setProperty("--delay",(i%7)*65+"ms");
-        piece.style.setProperty("--drift",((i%5)-2)*24+"px");
-        piece.style.setProperty("--spin",(i%2===0?1:-1)*420+"deg");
-        one110Confetti.append(piece);
-      }
+    if(celebrate&&!celebrated&&activeView==="game"){
+      playOne110Celebration(one110Confetti,sessionId);
       one110VictoryTitle.focus({preventScroll:true});
       one110Victory.scrollIntoView({block:"start"});
-      sounds?.finish(true,sessionId);
     }
     loadOne110Hall({reset:true,register:!boardAlreadySubmitted});
   }
@@ -3352,7 +3373,7 @@
   // even if the disabled answer input caused keyboard focus to move away.
   document.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.repeat || (!gameOver && !awaitingNext) ||
-        challenge === "communityle" || !one110Victory.hidden ||
+        challenge === "communityle" || !one110Victory.hidden || one110Celebration.open ||
         event.altKey || event.ctrlKey || event.metaKey ||
         menu.classList.contains("open") || activeView !== "game") return;
     const target = event.target;

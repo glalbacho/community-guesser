@@ -1,4 +1,6 @@
-import {oncePerDatabase} from "./schema.js";
+import {addTextColumn, oncePerDatabase} from "./schema.js";
+import {isPublicProfileId, setupProfiles} from "./accounts.js";
+import {setupFinishers} from "./rankings-db.js";
 import {countsTowardNemesis, profileSummaryEpisodes, profileSummaryModes, readSoloGuessCount} from "./profile-stats.js";
 
 const HALFWAY = "halfway-through";
@@ -34,6 +36,26 @@ const SINGLE_POINT_MODES = [
 const PROGRESSIVE_STREAK_SCORE = 5 * (STREETS_AHEAD_GUESSES - 1) + 1;
 // Vaughnlentin's One Life, 110 milestone was confirmed by the site owner.
 const VAUGHNLENTIN_PROFILE = "938dc1d6-edd3-4627-887a-4262a7a5d3c2";
+
+const setupOne110Celebration = oncePerDatabase(async db => {
+  await setupFinishers(db);
+  await addTextColumn(db,"cg_profiles","one110_celebration");
+});
+
+export async function claimOne110Celebration(db,accountId,requestId) {
+  if(!accountId || !isPublicProfileId(requestId))return false;
+  await setupProfiles(db);
+  const owner=await db.prepare("SELECT 1 FROM cg_profiles WHERE public_id=? AND account_id=?")
+    .bind(VAUGHNLENTIN_PROFILE,accountId).first();
+  if(!owner)return false;
+  await setupOne110Celebration(db);
+  // A retry can recover a lost response. Other tabs and devices have their own request IDs.
+  const result=await db.prepare(`UPDATE cg_profiles SET one110_celebration=?
+    WHERE public_id=? AND account_id=? AND (one110_celebration IS NULL OR one110_celebration=?)
+      AND EXISTS (SELECT 1 FROM cg_one110_finishers WHERE profile_id=cg_profiles.public_id)`)
+    .bind(requestId,VAUGHNLENTIN_PROFILE,accountId,requestId).run();
+  return result.meta?.changes===1;
+}
 
 export const setupProfileBadges = oncePerDatabase(async db => {
   await db.batch([

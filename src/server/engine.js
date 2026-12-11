@@ -1,6 +1,6 @@
 import { COMMUNITY_FRAME_NUMBERS, ASSET_BASES, ASSET_REPO_BY_SEASON } from "./frames.js";
 import {recordProfileAttempts, setupProfileStats, soloStatMode} from "./profile-stats.js";
-import {prepareCorrectModeGuess, prepareDailyCompletion, prepareSoloNemesis, recordProfileBadges,
+import {claimOne110Celebration, prepareCorrectModeGuess, prepareDailyCompletion, prepareSoloNemesis, recordProfileBadges,
   setupProfileBadges, trackProfileStreak} from "./profile-badges.js";
 import {prepareGameHighScore} from "./personal-high-scores.js";
 
@@ -426,6 +426,11 @@ export async function action(db,payload,accountId=null) {
   if(payload.action==="start"){
     let result;
     try{result=await start(db,payload.settings,payload.resume,payload.previousSession,accountId);}catch(e){return json({error:e.message},400);}
+    if(result.challenge==="one110"&&payload.one110Celebration){
+      try{
+        if(await claimOne110Celebration(db,accountId,payload.one110Celebration))result.one110Celebration=true;
+      }catch(error){console.error("Could not check the One Life, 110 celebration",error);}
+    }
     return json(result);
   }
   const row=await load(db,payload.session);
