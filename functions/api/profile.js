@@ -1,3 +1,4 @@
+import {CHARACTERS} from "../../src/characters.js";
 import {AccountError, readProfile, requireActiveAccount, saveProfile, verifiedAccountId} from "../../src/server/accounts.js";
 import {deletionWorkerReady} from "../../src/server/account-deletion.js";
 import {accountRecentlyDeleted, deletionStatus} from "../../src/server/deletion-state.js";
@@ -25,12 +26,14 @@ export async function onRequest({request, env}) {
     const body = await boundedBody(request, 1024);
     if (!body) return json({error: "Request too large."}, 413);
     const input = JSON.parse(new TextDecoder().decode(body));
-    const {nickname, favoriteEpisode, shareStats} = input ?? {};
+    const {nickname, favoriteEpisode, favoriteCharacter, shareStats} = input ?? {};
     if (favoriteEpisode != null && !isEpisode(favoriteEpisode))
       return json({error: "Choose a valid favorite episode."}, 400);
+    if (favoriteCharacter != null && !CHARACTERS.some(([name]) => name === favoriteCharacter))
+      return json({error: "Choose a valid favorite character."}, 400);
     if (shareStats !== undefined && typeof shareStats !== "boolean")
       return json({error: "Choose whether to share your play stats."}, 400);
-    return json({profile: await saveProfile(env.DB, id, nickname, {favoriteEpisode, shareStats})});
+    return json({profile: await saveProfile(env.DB, id, nickname, {favoriteEpisode, favoriteCharacter, shareStats})});
   } catch (error) {
     if (error instanceof AccountError) return json({error: error.message}, error.status);
     if (error instanceof SyntaxError) return json({error: "Invalid request."}, 400);

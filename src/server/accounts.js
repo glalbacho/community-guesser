@@ -67,7 +67,7 @@ export const setupProfiles = oncePerDatabase(async db => {
     nickname TEXT NOT NULL,
     public_id TEXT
   )`).run();
-  for (const column of ["public_id", "favorite_episode", "share_stats"]) {
+  for (const column of ["public_id", "favorite_episode", "favorite_character", "share_stats"]) {
     await addTextColumn(db, "cg_profiles", column);
   }
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cg_profiles_public ON cg_profiles(public_id)").run();
@@ -75,7 +75,7 @@ export const setupProfiles = oncePerDatabase(async db => {
 
 export async function readProfile(db, accountId) {
   await setupProfiles(db);
-  const query = "SELECT account_id,nickname,public_id,favorite_episode,share_stats FROM cg_profiles WHERE account_id=? AND "+visibleAccount("cg_profiles.account_id");
+  const query = "SELECT account_id,nickname,public_id,favorite_episode,favorite_character,share_stats FROM cg_profiles WHERE account_id=? AND "+visibleAccount("cg_profiles.account_id");
   let profile = await db.prepare(query).bind(accountId).first();
   if (profile && !profile.public_id) {
     await db.prepare("UPDATE cg_profiles SET public_id=? WHERE account_id=? AND public_id IS NULL")
@@ -85,10 +85,10 @@ export async function readProfile(db, accountId) {
   if(!profile)return null;
   const [named]=await withProfileSlugs(db,[profile]);
   return {nickname:profile.nickname,profileId:profile.public_id,profileSlug:named.profile_slug,
-    favoriteEpisode:profile.favorite_episode,shareStats:profile.share_stats==="1"};
+    favoriteEpisode:profile.favorite_episode,favoriteCharacter:profile.favorite_character,shareStats:profile.share_stats==="1"};
 }
 
-export async function saveProfile(db, accountId, value, {favoriteEpisode, shareStats} = {}) {
+export async function saveProfile(db, accountId, value, {favoriteEpisode, favoriteCharacter, shareStats} = {}) {
   const nickname = normalizeNickname(value);
   if (!nickname) {
     throw new AccountError(`Use a nickname of 1–${MAX_NICKNAME_LENGTH} characters with letters, numbers, spaces or _ . ' -.`, 400);
@@ -97,16 +97,17 @@ export async function saveProfile(db, accountId, value, {favoriteEpisode, shareS
   await requireActiveAccount(db,accountId);
   const sharingPreference = shareStats === undefined ? null : shareStats ? "1" : "0";
   const fingerprint=await deletionHash(accountId);
-  const saved=await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,share_stats)
-    SELECT ?,?,?,?,? WHERE `+visibleAccount("?")+`
+  const saved=await db.prepare(`INSERT INTO cg_profiles (account_id,nickname,public_id,favorite_episode,favorite_character,share_stats)
+    SELECT ?,?,?,?,?,? WHERE `+visibleAccount("?")+`
       AND NOT EXISTS (SELECT 1 FROM cg_deleted_accounts WHERE fingerprint=? AND expires_at>?)
     ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,
       public_id=COALESCE(cg_profiles.public_id,excluded.public_id),
       favorite_episode=CASE WHEN ? THEN excluded.favorite_episode ELSE cg_profiles.favorite_episode END,
+      favorite_character=CASE WHEN ? THEN excluded.favorite_character ELSE cg_profiles.favorite_character END,
       share_stats=COALESCE(?,cg_profiles.share_stats)`)
-    .bind(accountId, nickname, crypto.randomUUID(), favoriteEpisode ?? null,
+    .bind(accountId, nickname, crypto.randomUUID(), favoriteEpisode ?? null, favoriteCharacter ?? null,
       sharingPreference ?? "1", accountId, fingerprint, Date.now(), Number(favoriteEpisode !== undefined),
-      sharingPreference).run();
+      Number(favoriteCharacter !== undefined), sharingPreference).run();
   if (!saved.meta?.changes) await requireActiveAccount(db,accountId);
   return readProfile(db, accountId);
 }

@@ -4,6 +4,7 @@ import {
   sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
   ActionCodeURL, EmailAuthProvider, isSignInWithEmailLink, reauthenticateWithCredential, signInWithEmailLink
 } from "@firebase/auth";
+import {CHARACTERS} from "../src/characters.js";
 import {firebaseConfig} from "./firebase-project.js";
 import {
   clearPendingScoreClaim, guestScoreCode, latestGuestScore, pendingScoreClaim, queueScoreClaim, rememberGuestScore
@@ -21,6 +22,7 @@ const emailInput = credentialsForm.elements.email;
 const passwordInput = credentialsForm.elements.password;
 const nicknameInput = profileForm.elements.nickname;
 const favoriteEpisodeInput = profileForm.elements.favoriteEpisode;
+const favoriteCharacterInput = profileForm.elements.favoriteCharacter;
 const shareStatsInput = profileForm.elements.shareStats;
 const publicProfileLink = $("account-public-profile");
 const accountMenuActions = $("account-menu-actions");
@@ -49,6 +51,10 @@ for (const episode of window.COMMUNITY_EPISODES || []) {
     favoriteEpisodeInput.append(group);
   }
   seasons.get(season).append(new Option(`${episode.title} · ${episode.id}`, episode.id));
+}
+const characterNames = CHARACTERS.map(([name]) => name).sort((a, b) => a.localeCompare(b, "en"));
+for (const name of characterNames) {
+  favoriteCharacterInput.append(new Option(name, name));
 }
 let mode = "sign-in";
 let profile = null;
@@ -202,6 +208,7 @@ function openAccount(edit = false) {
   if (edit) {
     nicknameInput.value = profile?.nickname || "";
     favoriteEpisodeInput.value = profile?.favoriteEpisode || "";
+    favoriteCharacterInput.value = profile?.favoriteCharacter || "";
     shareStatsInput.checked = profile?.shareStats ?? true;
   }
   render();
@@ -406,6 +413,7 @@ profileForm.addEventListener("submit", event => {
     const {profile:savedProfile} = await requestProfile(user, {
       nickname: nicknameInput.value.normalize("NFC"),
       favoriteEpisode: favoriteEpisodeInput.value || null,
+      favoriteCharacter: favoriteCharacterInput.value || null,
       shareStats: shareStatsInput.checked
     });
     if (version !== profileVersion) return;
