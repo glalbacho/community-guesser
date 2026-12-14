@@ -1,3 +1,4 @@
+import {boundedBody} from "../../src/server/request-body.js";
 // Everyone who completes all 110 episodes can join this hall.
 // This is an unranked, unlimited list, not a Top 3 leaderboard.
 import {load, EPISODES, json} from "../../src/server/engine.js";
@@ -48,9 +49,10 @@ export async function onRequest({request,env}){
         total:total?.total||0,
         eligible:isWinner(session),submitted:isWinner(session)&&session.submitted===1});
     }
-    if(Number(request.headers.get("content-length"))>2048)return json({error:"Request too large."},413);
+    const body=await boundedBody(request, 2048);
+    if(!body)return json({error:"Request too large."},413);
     let input;
-    try{input=await request.json();}catch(_){return json({error:"Invalid JSON."},400);}
+    try{input=JSON.parse(new TextDecoder().decode(body));}catch(_){return json({error:"Invalid JSON."},400);}
     const {name,profileId}=await rankingIdentity(env.DB,request,input?.name);
     const hash=!profileId&&input?.claimCode!==undefined?await rankingClaimHash(input.claimCode):null;
     const session=await load(env.DB,input?.session);

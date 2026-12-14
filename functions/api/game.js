@@ -1,3 +1,4 @@
+import {boundedBody} from "../../src/server/request-body.js";
 import {rateLimit,rateLimitSession} from "../../src/server/rate-limit.js";
 import {action, configFrom, EPISODES, json, keyFor, setup} from "../../src/server/engine.js";
 import {AccountError, requireActiveAccount, verifiedAccountId} from "../../src/server/accounts.js";
@@ -6,9 +7,10 @@ import {readPersonalHighScore} from "../../src/server/personal-high-scores.js";
 export async function onRequest({request,env}) {
   if(!env.DB)return json({error:"Cloudflare D1 is not configured. Bind DB in Pages settings."},503);
   if(request.method!=="POST")return json({error:"Method not allowed."},405);
-  if(Number(request.headers.get("content-length"))>8192)return json({error:"Request too large."},413);
   try {
-    const payload=await request.json();
+    const body=await boundedBody(request, 8192);
+    if(!body)return json({error:"Request too large."},413);
+    const payload=JSON.parse(new TextDecoder().decode(body));
     if(!payload||typeof payload!=="object")return json({error:"Invalid request."},400);
     const limit=await rateLimit(env.DB,request,"game-api",300,300);
     if(limit)return limit;

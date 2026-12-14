@@ -1,3 +1,4 @@
+import {boundedBody} from "../../src/server/request-body.js";
 import {rateLimit} from "../../src/server/rate-limit.js";
 // Verified website-wide high scores. The client never supplies an authoritative score.
 import { load, setup as setupGame, json } from "../../src/server/engine.js";
@@ -52,9 +53,10 @@ export async function onRequest({request,env}){
       return json({entries:await publicRows(env.DB,await getBoard(env.DB,mode)),
         submitted:found?.mode===mode&&found.submitted===1});
     }
-    if(Number(request.headers.get("content-length"))>2048)return json({error:"Request too large."},413);
+    const body=await boundedBody(request, 2048);
+    if(!body)return json({error:"Request too large."},413);
     let input;
-    try{input=await request.json();}catch(_){return json({error:"Invalid JSON."},400);}
+    try{input=JSON.parse(new TextDecoder().decode(body));}catch(_){return json({error:"Invalid JSON."},400);}
     if(!input||!allowedMode(input.mode))return json({error:"Invalid mode."},400);
     const {name,profileId}=await rankingIdentity(env.DB,request,input.name);
     const hash=!profileId&&input.claimCode!==undefined?await rankingClaimHash(input.claimCode):null;

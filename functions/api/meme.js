@@ -1,3 +1,4 @@
+import {boundedBody} from "../../src/server/request-body.js";
 // Standalone meme images. These tokens never reveal the originating episode
 // and are deliberately independent of the game session and leaderboard.
 import { COMMUNITY_FRAME_NUMBERS } from "../../src/server/frames.js";
@@ -14,12 +15,12 @@ export async function onRequest({request,env}) {
   if (!env.DB) return json({error:"Meme service is unavailable (D1 missing)."},503);
   const url = new URL(request.url);
   if (request.method === "POST") {
-    if (Number(request.headers.get("content-length")) > 1024)
-      return json({error:"Request too large."},413);
+    const body = await boundedBody(request, 1024);
+    if (!body) return json({error:"Request too large."},413);
     const limited = await rateLimit(env.DB,request,"meme-generator",12,300);
     if (limited) return limited;
     let input;
-    try { input = await request.json(); } catch (_) {
+    try { input = JSON.parse(new TextDecoder().decode(body)); } catch (_) {
       return json({error:"Invalid JSON."},400);
     }
     if (input?.count !== 1 && input?.count !== 4)
